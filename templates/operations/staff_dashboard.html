@@ -41,6 +41,17 @@
                 <h3 class="fw-bold mb-0">{{ completed_requests }}</h3>
             </div></div>
         </div>
+        {% if role_label == 'Maintenance Engineer' %}
+        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Approved</small><h3 class="fw-bold mb-0">{{ approved_requests }}</h3></div></div></div>
+        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Rejected</small><h3 class="fw-bold mb-0">{{ rejected_requests }}</h3></div></div></div>
+        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Scheduled Maintenance</small><h3 class="fw-bold mb-0">{{ scheduled_requests }}</h3></div></div></div>
+        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Assigned Sections</small><h3 class="fw-bold mb-0">{{ assigned_sections }}</h3></div></div></div>
+        {% endif %}
+        {% if role_label == 'Maintenance Supervisor' %}
+        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Today's Scheduled Work</small><h3 class="fw-bold mb-0">{{ today_scheduled_requests }}</h3></div></div></div>
+        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Maintenance in Progress</small><h3 class="fw-bold mb-0">{{ in_progress_requests }}</h3></div></div></div>
+        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Assigned Sections</small><h3 class="fw-bold mb-0">{{ assigned_sections }}</h3></div></div></div>
+        {% endif %}
     </div>
 
     <div class="card border-0 shadow-sm">

@@ -151,9 +151,24 @@ def get_live_planning_context(section, schedules):
             "view to preserve the free API request allowance."
         )
 
+    delayed_trains = [
+        train for train in live_trains
+        if train.get("success")
+        and train.get("delay_minutes", 0) >= 30
+    ]
+
     return {
         "trains": live_trains,
         "warnings": warnings,
+        "delayed_train_count": len(delayed_trains),
+        "maximum_reported_delay_minutes": max(
+            (
+                train.get("delay_minutes", 0)
+                for train in live_trains
+                if train.get("success")
+            ),
+            default=0,
+        ),
     }
 
 
@@ -380,6 +395,33 @@ def generate_block_recommendations(
 
             difference_minutes = 0
 
+        affected_movements = [
+            schedule for schedule in schedules
+            if schedule.start_time < proposed_end
+            and schedule.end_time > proposed_start
+        ]
+        affected_count = len(affected_movements)
+        if affected_count == 0:
+            traffic_intensity = 'Low'
+        elif affected_count <= 2:
+            traffic_intensity = 'Medium'
+        else:
+            traffic_intensity = 'High'
+        reason = (
+            f"The slot leaves a conflict-free gap of "
+            f"{int(available_duration.total_seconds() // 60)} minutes "
+            f"and avoids {affected_count} overlapping timetable movements."
+        )
+        if preferred_start:
+            reason += (
+                f" It is {difference_minutes} minutes from the requested "
+                "preferred start time."
+            )
+        availability_impact_percent = round(
+            required_duration.total_seconds() / (24 * 60 * 60) * 100,
+            2,
+        )
+
         # Store recommendation
 
         recommendations.append({
@@ -396,7 +438,14 @@ def generate_block_recommendations(
 
             'available_minutes': int(
                 available_duration.total_seconds() / 60
-            )
+            ),
+            'affected_trains': len({
+                schedule.train_id for schedule in affected_movements
+            }),
+            'affected_movements': affected_count,
+            'traffic_intensity': traffic_intensity,
+            'reason': reason,
+            'asset_availability_impact_percent': availability_impact_percent,
 
         })
 

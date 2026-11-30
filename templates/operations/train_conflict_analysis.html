@@ -1,0 +1,23 @@
+{% extends 'operations/base.html' %}
+{% block title %}Train Conflict Analysis | Railway Operations{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+    <div><h2 class="fw-bold mb-1">Train Conflict Analysis</h2><p class="text-muted mb-0">Timetable conflicts against proposed and approved blocks.</p></div>
+  </div>
+  <div class="card border-0 shadow-sm mb-4"><div class="card-body">
+    <form method="get" class="row g-3">
+      <div class="col-md-5"><label class="form-label">Railway section</label><select name="section" class="form-select"><option value="">All sections</option>{% for section in sections %}<option value="{{ section.id }}" {% if selected_section.id == section.id %}selected{% endif %}>{{ section.section_code }} - {{ section.name }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label">Date</label><input type="date" name="date" value="{{ planning_date|date:'Y-m-d' }}" class="form-control"></div>
+      <div class="col-md-3 d-flex align-items-end"><button class="btn btn-primary w-100">Analyze Conflicts</button></div>
+    </form>
+  </div></div>
+  <div class="alert {% if potential_conflict_count %}alert-warning{% else %}alert-success{% endif %}">
+    {{ potential_conflict_count }} proposed or approved block(s) overlap scheduled train movements on this date.
+  </div>
+  <div class="row g-4">
+    <div class="col-lg-6"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white"><h5 class="mb-0">Block overlaps</h5></div><div class="table-responsive"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>Block</th><th>Section</th><th>Interval</th><th>Affected trains</th></tr></thead><tbody>{% for conflict in conflicts %}<tr><td>#{{ conflict.plan.id }}</td><td>{{ conflict.plan.maintenance_request.section.section_code }}</td><td>{{ conflict.plan.start_time|date:"H:i" }}-{{ conflict.plan.end_time|date:"H:i" }}</td><td>{{ conflict.affected_count }}</td></tr>{% empty %}<tr><td colspan="4" class="text-center text-muted py-4">No block/train overlap detected.</td></tr>{% endfor %}</tbody></table></div></div></div>
+    <div class="col-lg-6"><div class="card border-0 shadow-sm h-100"><div class="card-header bg-white"><h5 class="mb-0">Scheduled movements</h5></div><div class="table-responsive"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>Train</th><th>Section</th><th>Interval</th></tr></thead><tbody>{% for schedule in schedules %}<tr><td>{{ schedule.train.train_number }}<br><small>{{ schedule.train.train_name }}</small></td><td>{{ schedule.section.section_code }}</td><td>{{ schedule.start_time|date:"H:i" }}-{{ schedule.end_time|date:"H:i" }}</td></tr>{% empty %}<tr><td colspan="3" class="text-center text-muted py-4">No timetable movements for the selected period.</td></tr>{% endfor %}</tbody></table></div></div></div>
+  </div>
+</div>
+{% endblock %}

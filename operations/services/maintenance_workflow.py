@@ -31,6 +31,9 @@ def transition_execution(execution, target_status, actor, note=''):
 
     if target_status == 'IN_PROGRESS':
         execution.actual_start = now
+        maintenance_request = execution.maintenance_request
+        maintenance_request.status = 'MAINTENANCE_IN_PROGRESS'
+        maintenance_request.save(update_fields=['status'])
     elif target_status == 'COMPLETED':
         if not execution.actual_start:
             raise ValidationError(

@@ -9,6 +9,13 @@ urlpatterns = [
 
     # Railway Section CRUD
     path('assets/', views.assets, name='assets'),
+    path('assets/add/', views.asset_create, name='asset_create'),
+    path('assets/edit/<int:asset_id>/', views.asset_update, name='asset_update'),
+    path('assets/delete/<int:asset_id>/', views.asset_delete, name='asset_delete'),
+    path('railway-data/', views.railway_data, name='railway_data'),
+    path('railway-data/zones/add/', views.railway_zone_create, name='railway_zone_create'),
+    path('railway-data/divisions/add/', views.railway_division_create, name='railway_division_create'),
+    path('railway-data/stations/add/', views.railway_station_create, name='railway_station_create'),
     path('sections/', views.section_list, name='section_list'),
     path('sections/add/', views.section_create, name='section_create'),
     path('sections/edit/<int:section_id>/', views.section_update, name='section_update'),
@@ -29,6 +36,8 @@ urlpatterns = [
     path('section/<int:section_id>/', views.section_details, name='section_details'),
     path('request-demo/', views.request_demo, name='request_demo'),
 path('live-train-status/', views.live_train_status, name='live_train_status'),
+    path('train-conflicts/', views.train_conflict_analysis, name='train_conflict_analysis'),
+    path('block-calendar/', views.block_calendar, name='block_calendar'),
     path('notifications/', views.notification_list, name='notification_list'),
     path(
         'notifications/<int:notification_id>/read/',
@@ -126,6 +135,11 @@ path('live-train-status/', views.live_train_status, name='live_train_status'),
         'block-plans/cancel/<int:plan_id>/',
         views.cancel_block_plan,
         name='cancel_block_plan'
+    ),
+    path(
+        'block-plans/reschedule/<int:plan_id>/',
+        views.reschedule_block_plan,
+        name='reschedule_block_plan'
     ),
 
     path(

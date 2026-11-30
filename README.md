@@ -844,6 +844,30 @@ application behavior. For a quick configuration check, run
 4.  **Production deployment:** Use a production database, secure
     hosting, HTTPS, monitoring, backups, and a complete security review.
 
+## Final Implementation Status
+
+The project includes database constraints and indexes for schedule, block,
+request, asset, notification, and live-snapshot operations. Operational
+lists support search, filtering, pagination, and database-backed sorting
+through the optimized Django views. Railway zones, divisions, stations,
+assets, staff assignments, and master-data CRUD are available through the
+application and Django administration.
+
+The current prototype implements the complete software workflow defined for
+the academic demonstration: role-based dashboards, staff and section
+assignment, detailed maintenance requests, timetable and block conflict
+analysis, OR-Tools optimization, AI recommendations with impact summaries,
+live RailEngine status caching and timestamped snapshots, block approval,
+rejection and rescheduling, maintenance execution, evidence, inspection,
+formal release, notifications, audit logging, daily/weekly/monthly reports,
+and focused automated tests.
+
+Safety-critical limitations remain: live status and timetable gaps are
+advisory, and no software output authorizes a real railway block or
+clears track. Real possession, control coordination, crew, equipment,
+authorized inspection, and formal railway procedures remain external to
+this demonstration and must be performed by qualified railway personnel.
+
 ## Disclaimer
 
 This software is an **academic demonstration prototype** developed for

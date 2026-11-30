@@ -21,6 +21,8 @@
             </p>
         </div>
 
+        <form method="get" class="card border-0 shadow-sm mb-4"><div class="card-body row g-2"><div class="col-md-6"><input name="q" value="{{ search }}" class="form-control" placeholder="Search plan section or description"></div><div class="col-md-4"><select name="status" class="form-select"><option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div><div class="col-md-2"><button class="btn btn-primary w-100">Filter</button></div></div></form>
+
         <a href="{% url 'ai_block_planner' %}" class="btn btn-primary">
             <i class="bi bi-cpu"></i>
             AI Block Planner
@@ -360,7 +362,6 @@
 
 
                                         {% if can_approve and plan.status == 'PROPOSED' or can_approve and plan.status == 'APPROVED' %}
-
                                             <form
                                                 method="POST"
                                                 action="{% url 'cancel_block_plan' plan.id %}"
@@ -379,6 +380,22 @@
 
                                             </form>
 
+                                        {% endif %}
+
+                                        {% if can_approve and plan.status == 'PROPOSED' or can_approve and plan.status == 'APPROVED' %}
+                                            <form
+                                                method="POST"
+                                                action="{% url 'reschedule_block_plan' plan.id %}"
+                                                class="d-flex flex-column gap-1"
+                                            >
+                                                {% csrf_token %}
+                                                <input type="datetime-local" name="start_time" class="form-control form-control-sm" required>
+                                                <input type="datetime-local" name="end_time" class="form-control form-control-sm" required>
+                                                <textarea name="reason" class="form-control form-control-sm" rows="2" minlength="5" placeholder="Rescheduling reason" required></textarea>
+                                                <button type="submit" class="btn btn-sm btn-outline-primary">
+                                                    Reschedule
+                                                </button>
+                                            </form>
                                         {% endif %}
 
 
@@ -429,6 +446,13 @@
                     <small class="text-muted">
                         Showing {{ block_plans.count }} saved block plans.
                     </small>
+                    {% if block_plans.paginator.num_pages > 1 %}
+                    <div class="d-flex justify-content-end gap-2">
+                        {% if block_plans.has_previous %}<a class="btn btn-sm btn-outline-primary" href="?page={{ block_plans.previous_page_number }}&q={{ search }}&status={{ selected_status }}">Previous</a>{% endif %}
+                        <span class="align-self-center">Page {{ block_plans.number }} of {{ block_plans.paginator.num_pages }}</span>
+                        {% if block_plans.has_next %}<a class="btn btn-sm btn-outline-primary" href="?page={{ block_plans.next_page_number }}&q={{ search }}&status={{ selected_status }}">Next</a>{% endif %}
+                    </div>
+                    {% endif %}
 
                 </div>
 

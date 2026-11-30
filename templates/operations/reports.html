@@ -187,6 +187,13 @@
 
     </div>
 
+    <div class="row g-3 mb-4">
+        <div class="col-xl-3 col-sm-6"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Stale Live Data Alerts</small><h3 class="fw-bold mb-0">{{ stale_train_snapshots }}</h3><small class="text-muted">Third-party snapshots marked stale</small></div></div></div>
+        <div class="col-xl-3 col-sm-6"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Rescheduled Blocks</small><h3 class="fw-bold mb-0">{{ rescheduled_blocks }}</h3><small class="text-muted">Recorded rescheduling decisions</small></div></div></div>
+        <div class="col-xl-3 col-sm-6"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Completed in Period</small><h3 class="fw-bold mb-0">{{ completed_in_period }}</h3><small class="text-muted">Maintenance requests completed</small></div></div></div>
+        <div class="col-xl-3 col-sm-6"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">AI-Scheduled Plans</small><h3 class="fw-bold mb-0">{{ ai_scheduled_plans }}</h3><small class="text-muted">Plans created in the period</small></div></div></div>
+    </div>
+
 
     <!-- Asset Availability Report -->
     <div class="card shadow-sm border-0 mb-4">

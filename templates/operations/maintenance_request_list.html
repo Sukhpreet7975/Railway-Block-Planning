@@ -21,6 +21,14 @@
             </p>
         </div>
 
+        <form method="get" class="card border-0 shadow-sm mb-4">
+            <div class="card-body row g-2">
+                <div class="col-md-6"><input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Search request, section, or description"></div>
+                <div class="col-md-4"><select name="status" class="form-select"><option value="">All statuses</option>{% for value,label in status_choices %}<option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+                <div class="col-md-2"><button class="btn btn-primary w-100">Filter</button></div>
+            </div>
+        </form>
+
         {% if can_submit_request %}
         <a href="{% url 'maintenance_request_create' %}" class="btn btn-primary">
             <i class="bi bi-plus-circle"></i>
@@ -54,6 +62,7 @@
                             <th>Priority</th>
                             <th>Preferred Start</th>
                             <th>Status</th>
+                            <th>Workflow Timeline</th>
                             <th>Assigned To</th>
                             {% if can_manage_requests %}<th class="text-center">Actions</th>{% endif %}
                         </tr>
@@ -203,6 +212,22 @@
 
                             </td>
 
+                            <td style="min-width: 220px;">
+                                <div class="d-flex flex-wrap gap-1">
+                                    <span class="badge {% if item.status == 'PENDING' %}bg-primary{% else %}bg-light text-muted border{% endif %}">Submitted</span>
+                                    <span class="badge {% if item.status == 'UNDER_REVIEW' %}bg-primary{% else %}bg-light text-muted border{% endif %}">Under Review</span>
+                                    <span class="badge {% if item.status == 'AI_PLANNING' %}bg-primary{% else %}bg-light text-muted border{% endif %}">AI Planning</span>
+                                    <span class="badge {% if item.status == 'AWAITING_APPROVAL' %}bg-warning text-dark{% else %}bg-light text-muted border{% endif %}">Awaiting Approval</span>
+                                    <span class="badge {% if item.status == 'SCHEDULED' or item.status == 'PLANNED' %}bg-success{% elif item.status == 'REJECTED' %}bg-danger{% else %}bg-light text-muted border{% endif %}">{% if item.status == 'REJECTED' %}Rejected{% else %}Scheduled{% endif %}</span>
+                                    <span class="badge {% if item.status == 'MAINTENANCE_IN_PROGRESS' %}bg-primary{% elif item.status == 'COMPLETED' %}bg-success{% else %}bg-light text-muted border{% endif %}">{% if item.status == 'COMPLETED' %}Completed{% else %}Maintenance{% endif %}</span>
+                                </div>
+                                {% if item.status == 'REJECTED' %}
+                                    {% with plan=item.block_plan.first %}
+                                        {% if plan.decision_reason %}<small class="text-danger d-block mt-1">{{ plan.decision_reason }}</small>{% endif %}
+                                    {% endwith %}
+                                {% endif %}
+                            </td>
+
                             <td>{{ item.assigned_to|default:"Unassigned" }}</td>
 
                             <!-- Actions -->
@@ -240,7 +265,7 @@
 
                         <tr>
 
-                            <td colspan="{% if can_manage_requests %}9{% else %}8{% endif %}" class="text-center py-5">
+                            <td colspan="{% if can_manage_requests %}10{% else %}9{% endif %}" class="text-center py-5">
 
                                 <i class="bi bi-clipboard-x fs-1 text-muted"></i>
 
@@ -282,6 +307,13 @@
                     Total Maintenance Requests:
                     <strong>{{ maintenance_requests.count }}</strong>
                 </small>
+                {% if maintenance_requests.paginator.num_pages > 1 %}
+                <div class="d-flex justify-content-end gap-2">
+                    {% if maintenance_requests.has_previous %}<a class="btn btn-sm btn-outline-primary" href="?page={{ maintenance_requests.previous_page_number }}&q={{ search }}&status={{ selected_status }}">Previous</a>{% endif %}
+                    <span class="align-self-center">Page {{ maintenance_requests.number }} of {{ maintenance_requests.paginator.num_pages }}</span>
+                    {% if maintenance_requests.has_next %}<a class="btn btn-sm btn-outline-primary" href="?page={{ maintenance_requests.next_page_number }}&q={{ search }}&status={{ selected_status }}">Next</a>{% endif %}
+                </div>
+                {% endif %}
 
             </div>
 

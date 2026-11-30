@@ -2,6 +2,46 @@ from django.db import models
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
+from django.db.models import Q
+
+
+class RailwayZone(models.Model):
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=100)
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class RailwayDivision(models.Model):
+    zone = models.ForeignKey(
+        RailwayZone,
+        on_delete=models.PROTECT,
+        related_name='divisions',
+    )
+    code = models.CharField(max_length=20)
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        unique_together = ('zone', 'code')
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class RailwayStation(models.Model):
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=100)
+    division = models.ForeignKey(
+        RailwayDivision,
+        on_delete=models.PROTECT,
+        related_name='stations',
+        null=True,
+        blank=True,
+    )
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
 
 
 # 1. Railway Section Model
@@ -18,6 +58,27 @@ class RailwaySection(models.Model):
         blank=True
     )
     is_active = models.BooleanField(default=True)
+    zone = models.ForeignKey(
+        RailwayZone,
+        on_delete=models.PROTECT,
+        related_name='sections',
+        null=True,
+        blank=True,
+    )
+    division = models.ForeignKey(
+        RailwayDivision,
+        on_delete=models.PROTECT,
+        related_name='sections',
+        null=True,
+        blank=True,
+    )
+    track_line = models.CharField(max_length=100, blank=True)
+    line_information = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['is_active', 'section_code'], name='rail_section_active_code_idx'),
+        ]
 
     def __str__(self):
         return f"{self.section_code} - {self.name}"
@@ -31,6 +92,58 @@ class Train(models.Model):
 
     def __str__(self):
         return f"{self.train_number} - {self.train_name}"
+
+
+class RailwayAsset(models.Model):
+    ASSET_TYPES = [
+        ('TRACK', 'Railway Track'),
+        ('SIGNAL', 'Railway Signal'),
+        ('OHE', 'Overhead Electrical Equipment'),
+        ('BRIDGE', 'Railway Bridge'),
+        ('SWITCH', 'Track Switch'),
+        ('OTHER', 'Other Railway Infrastructure'),
+    ]
+    section = models.ForeignKey(
+        RailwaySection,
+        on_delete=models.PROTECT,
+        related_name='assets',
+    )
+    asset_code = models.CharField(max_length=30, unique=True)
+    name = models.CharField(max_length=100)
+    asset_type = models.CharField(max_length=20, choices=ASSET_TYPES)
+    location = models.CharField(max_length=150, blank=True)
+    condition = models.CharField(max_length=20, default='UNKNOWN')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['section', 'is_active'], name='rail_asset_section_active_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.asset_code} - {self.name}"
+
+
+class StaffSectionAssignment(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='section_assignments',
+    )
+    section = models.ForeignKey(
+        RailwaySection,
+        on_delete=models.CASCADE,
+        related_name='staff_assignments',
+    )
+    is_available = models.BooleanField(default=True)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('user', 'section')
+
+    def __str__(self):
+        return f"{self.user.username} - {self.section.section_code}"
 
 
 # 3. Train Schedule Model
@@ -56,8 +169,43 @@ class TrainSchedule(models.Model):
         blank=True
     )
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['section', 'start_time', 'end_time'], name='rail_schedule_window_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_time__gt=models.F('start_time')),
+                name='train_schedule_end_after_start',
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.end_time and self.start_time and self.end_time <= self.start_time:
+            raise ValidationError({'end_time': 'The schedule end time must be after its start time.'})
+
     def __str__(self):
         return f"{self.train} - {self.section}"
+
+
+def validate_supporting_document(uploaded_file):
+    if uploaded_file.size > 5 * 1024 * 1024:
+        raise ValidationError('Supporting files must be 5 MB or smaller.')
+    extension = uploaded_file.name.rsplit('.', 1)[-1].lower()
+    if extension not in {'jpg', 'jpeg', 'png', 'pdf'}:
+        raise ValidationError('Only JPG, PNG, and PDF supporting files are allowed.')
+    uploaded_file.seek(0)
+    header = uploaded_file.read(8)
+    uploaded_file.seek(0)
+    signatures = {
+        'jpg': b'\xff\xd8\xff',
+        'jpeg': b'\xff\xd8\xff',
+        'png': b'\x89PNG\r\n\x1a\n',
+        'pdf': b'%PDF-',
+    }
+    if not header.startswith(signatures[extension]):
+        raise ValidationError('The supporting file content does not match its extension.')
 
 
 # 4. Maintenance Request Model
@@ -80,8 +228,14 @@ class MaintenanceRequest(models.Model):
 
     STATUS_CHOICES = [
         ('PENDING', 'Pending'),
+        ('UNDER_REVIEW', 'Under Review'),
+        ('AI_PLANNING', 'AI Planning'),
+        ('AWAITING_APPROVAL', 'Awaiting Approval'),
         ('PLANNED', 'Planned'),
+        ('SCHEDULED', 'Scheduled'),
+        ('MAINTENANCE_IN_PROGRESS', 'Maintenance in Progress'),
         ('COMPLETED', 'Completed'),
+        ('REJECTED', 'Rejected'),
         ('CANCELLED', 'Cancelled'),
     ]
 
@@ -110,9 +264,31 @@ class MaintenanceRequest(models.Model):
         null=True,
         blank=True
     )
+    requested_date = models.DateField(null=True, blank=True)
+    asset = models.ForeignKey(
+        RailwayAsset,
+        on_delete=models.PROTECT,
+        related_name='maintenance_requests',
+        null=True,
+        blank=True,
+    )
+    track_line = models.CharField(max_length=100, blank=True)
+    workers_required = models.PositiveIntegerField(default=1)
+    equipment_required = models.TextField(blank=True)
+    safety_requirements = models.TextField(blank=True)
+    supporting_document = models.FileField(
+        upload_to='maintenance-support/%Y/%m/',
+        validators=[FileExtensionValidator(['jpg', 'jpeg', 'png', 'pdf']), validate_supporting_document],
+        null=True,
+        blank=True,
+    )
+    actual_start = models.DateTimeField(null=True, blank=True)
+    actual_end = models.DateTimeField(null=True, blank=True)
+    work_delay_minutes = models.PositiveIntegerField(default=0)
+    completion_details = models.TextField(blank=True)
 
     status = models.CharField(
-        max_length=15,
+        max_length=30,
         choices=STATUS_CHOICES,
         default='PENDING'
     )
@@ -135,6 +311,25 @@ class MaintenanceRequest(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['status', 'section'], name='req_status_section_idx'),
+            models.Index(fields=['priority', '-created_at'], name='req_priority_created_idx'),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.workers_required is not None and self.workers_required < 1:
+            raise ValidationError({'workers_required': 'At least one worker is required.'})
+        if self.asset and self.asset.section_id != self.section_id:
+            raise ValidationError({'asset': 'The selected asset must belong to the selected railway section.'})
+        if self.requested_date and self.preferred_start:
+            from django.utils import timezone
+            if timezone.localtime(self.preferred_start).date() != self.requested_date:
+                raise ValidationError({
+                    'preferred_start': 'Preferred start date must match the requested maintenance date.',
+                })
+
     def __str__(self):
         return f"Request #{self.id} - {self.section}"
 
@@ -145,6 +340,7 @@ class BlockPlan(models.Model):
         ('PROPOSED', 'Proposed'),
         ('APPROVED', 'Approved'),
         ('REJECTED', 'Rejected'),
+        ('RESCHEDULED', 'Rescheduled'),
         ('CANCELLED', 'Cancelled'),
         ('COMPLETED', 'Completed'),
     ]
@@ -176,6 +372,14 @@ class BlockPlan(models.Model):
     )
 
     decided_at = models.DateTimeField(null=True, blank=True)
+    reschedule_reason = models.TextField(blank=True)
+    rescheduled_from = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='replacement_plans',
+    )
 
     created_at = models.DateTimeField(
         auto_now_add=True
@@ -189,6 +393,20 @@ class BlockPlan(models.Model):
 
     class Meta:
         ordering = ['start_time']
+        indexes = [
+            models.Index(fields=['status', 'start_time', 'end_time'], name='rail_plan_status_window_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_time__gt=models.F('start_time')),
+                name='block_plan_end_after_start',
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.end_time and self.start_time and self.end_time <= self.start_time:
+            raise ValidationError({'end_time': 'Block plan end time must be after its start time.'})
 
 
 class MaintenanceExecution(models.Model):
@@ -362,6 +580,9 @@ class Notification(models.Model):
 
     class Meta:
         ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['recipient', 'read_at', '-created_at'], name='rail_notify_recipient_read_idx'),
+        ]
 
     def __str__(self):
         return f"Notification for {self.recipient_id}: {self.message}"
@@ -377,6 +598,9 @@ class LiveTrainSnapshot(models.Model):
 
     class Meta:
         ordering = ['-fetched_at', '-id']
+        indexes = [
+            models.Index(fields=['train_number', '-fetched_at'], name='rail_live_train_fetched_idx'),
+        ]
 
     def __str__(self):
         return f"Live status for train {self.train_number} at {self.fetched_at}"

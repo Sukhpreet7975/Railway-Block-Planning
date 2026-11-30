@@ -69,6 +69,14 @@
                     <i class="bi bi-signpost-2"></i>
                     Railway Assets
                 </a>
+                <a href="{% url 'railway_data' %}" class="nav-link-custom">
+                    <i class="bi bi-geo-alt"></i>
+                    Zones, Divisions & Stations
+                </a>
+                <a href="{% url 'assets' %}" class="nav-link-custom">
+                    <i class="bi bi-box-seam"></i>
+                    Railway Assets
+                </a>
 
                 <a href="{% url 'train_schedule_list' %}" class="nav-link-custom">
                     <i class="bi bi-train-front"></i>
@@ -106,6 +114,17 @@
                 </a>
             {% endif %}
 
+            {% if user_roles.controller or user_roles.admin %}
+                <a href="{% url 'train_conflict_analysis' %}" class="nav-link-custom">
+                    <i class="bi bi-exclamation-diamond"></i>
+                    Train Conflict Analysis
+                </a>
+                <a href="{% url 'block_calendar' %}" class="nav-link-custom">
+                    <i class="bi bi-calendar3"></i>
+                    Block Calendar
+                </a>
+            {% endif %}
+
             {% if user_roles.can_view_requests %}
                 <a href="{% url 'block_plan_list' %}" class="nav-link-custom">
                     <i class="bi bi-calendar-check"></i>
@@ -131,6 +150,10 @@
                 <a href="{% url 'audit_log_list' %}" class="nav-link-custom">
                     <i class="bi bi-journal-text"></i>
                     Audit Log
+                </a>
+                <a href="{% url 'admin:index' %}" class="nav-link-custom">
+                    <i class="bi bi-sliders"></i>
+                    System Settings
                 </a>
             {% endif %}
 
@@ -263,9 +286,48 @@
 
     </div>
 
+    <div id="app-loading-overlay" class="app-loading-overlay d-none" aria-hidden="true">
+        <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading</span></div>
+    </div>
+
 
     <!-- Bootstrap JavaScript -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            document.querySelectorAll('form').forEach(function (form) {
+                form.addEventListener('submit', function () {
+                    var overlay = document.getElementById('app-loading-overlay');
+                    if (overlay) overlay.classList.remove('d-none');
+                });
+            });
+            document.querySelectorAll('table').forEach(function (table) {
+                table.querySelectorAll('thead th').forEach(function (header, columnIndex) {
+                    if (header.textContent.trim() && header.classList.contains('text-center') === false) {
+                        header.style.cursor = 'pointer';
+                        header.title = 'Sort column';
+                        header.addEventListener('click', function () {
+                            var tbody = table.tBodies[0];
+                            if (!tbody) return;
+                            var rows = Array.from(tbody.rows);
+                            var descending = header.dataset.sortDirection !== 'desc';
+                            header.dataset.sortDirection = descending ? 'desc' : 'asc';
+                            rows.sort(function (a, b) {
+                                var av = (a.cells[columnIndex] ? a.cells[columnIndex].innerText : '').trim();
+                                var bv = (b.cells[columnIndex] ? b.cells[columnIndex].innerText : '').trim();
+                                return av.localeCompare(bv, undefined, {numeric: true, sensitivity: 'base'}) * (descending ? -1 : 1);
+                            });
+                            rows.forEach(function (row) { tbody.appendChild(row); });
+                        });
+                    }
+                });
+            });
+        });
+        window.addEventListener('beforeunload', function () {
+            var overlay = document.getElementById('app-loading-overlay');
+            if (overlay) overlay.classList.remove('d-none');
+        });
+    </script>
 
     {% block extra_js %}{% endblock %}
 

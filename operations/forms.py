@@ -9,6 +9,11 @@ from .models import (
     MaintenanceRequest,
     MaintenanceExecution,
     MaintenanceEvidence,
+    RailwayAsset,
+    RailwayZone,
+    RailwayDivision,
+    RailwayStation,
+    StaffSectionAssignment,
 )
 from django.contrib.auth import get_user_model
 
@@ -27,6 +32,61 @@ def assign_staff_role(user, role_name):
     user.groups.set([role_group])
 
 
+class RailwayZoneForm(forms.ModelForm):
+    class Meta:
+        model = RailwayZone
+        fields = ['code', 'name']
+        widgets = {
+            'code': forms.TextInput(attrs={'class': 'form-control'}),
+            'name': forms.TextInput(attrs={'class': 'form-control'}),
+        }
+
+
+class RailwayDivisionForm(forms.ModelForm):
+    class Meta:
+        model = RailwayDivision
+        fields = ['zone', 'code', 'name']
+        widgets = {
+            'zone': forms.Select(attrs={'class': 'form-select'}),
+            'code': forms.TextInput(attrs={'class': 'form-control'}),
+            'name': forms.TextInput(attrs={'class': 'form-control'}),
+        }
+
+
+class RailwayStationForm(forms.ModelForm):
+    class Meta:
+        model = RailwayStation
+        fields = ['division', 'code', 'name']
+        widgets = {
+            'division': forms.Select(attrs={'class': 'form-select'}),
+            'code': forms.TextInput(attrs={'class': 'form-control'}),
+            'name': forms.TextInput(attrs={'class': 'form-control'}),
+        }
+
+
+class RailwayAssetForm(forms.ModelForm):
+    class Meta:
+        model = RailwayAsset
+        fields = [
+            'section',
+            'asset_code',
+            'name',
+            'asset_type',
+            'location',
+            'condition',
+            'is_active',
+        ]
+        widgets = {
+            'section': forms.Select(attrs={'class': 'form-select'}),
+            'asset_code': forms.TextInput(attrs={'class': 'form-control'}),
+            'name': forms.TextInput(attrs={'class': 'form-control'}),
+            'asset_type': forms.Select(attrs={'class': 'form-select'}),
+            'location': forms.TextInput(attrs={'class': 'form-control'}),
+            'condition': forms.TextInput(attrs={'class': 'form-control'}),
+            'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+        }
+
+
 class RailwaySectionForm(forms.ModelForm):
     class Meta:
         model = RailwaySection
@@ -36,7 +96,11 @@ class RailwaySectionForm(forms.ModelForm):
             'from_station',
             'to_station',
             'distance_km',
-            'is_active'
+            'is_active',
+            'zone',
+            'division',
+            'track_line',
+            'line_information',
         ]
         widgets = {
             'section_code': forms.TextInput(attrs={
@@ -146,6 +210,13 @@ class MaintenanceRequestForm(forms.ModelForm):
             'duration_minutes',
             'priority',
             'preferred_start',
+            'requested_date',
+            'asset',
+            'track_line',
+            'workers_required',
+            'equipment_required',
+            'safety_requirements',
+            'supporting_document',
         ]
 
         widgets = {
@@ -177,15 +248,40 @@ class MaintenanceRequestForm(forms.ModelForm):
                 'class': 'form-control',
                 'type': 'datetime-local'
             }, format='%Y-%m-%dT%H:%M'),
+            'requested_date': forms.DateInput(attrs={
+                'class': 'form-control',
+                'type': 'date',
+            }),
+            'asset': forms.Select(attrs={'class': 'form-select'}),
+            'track_line': forms.TextInput(attrs={
+                'class': 'form-control',
+                'placeholder': 'Track or line number',
+            }),
+            'workers_required': forms.NumberInput(attrs={
+                'class': 'form-control',
+                'min': '1',
+            }),
+            'equipment_required': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 2,
+            }),
+            'safety_requirements': forms.Textarea(attrs={
+                'class': 'form-control',
+                'rows': 2,
+            }),
+            'supporting_document': forms.ClearableFileInput(attrs={
+                'class': 'form-control',
+            }),
 
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-
         self.fields['preferred_start'].input_formats = [
             '%Y-%m-%dT%H:%M'
         ]
+        self.fields['workers_required'].required = False
+        self.fields['workers_required'].initial = 1
 
 
 class MaintenanceRequestAdminForm(MaintenanceRequestForm):
@@ -217,10 +313,51 @@ class RejectBlockPlanForm(forms.Form):
     )
 
 
+class RescheduleBlockPlanForm(forms.Form):
+    start_time = forms.DateTimeField(
+        widget=forms.DateTimeInput(attrs={
+            'class': 'form-control',
+            'type': 'datetime-local',
+        }),
+    )
+    end_time = forms.DateTimeField(
+        widget=forms.DateTimeInput(attrs={
+            'class': 'form-control',
+            'type': 'datetime-local',
+        }),
+    )
+    reason = forms.CharField(
+        min_length=5,
+        widget=forms.Textarea(attrs={
+            'class': 'form-control',
+            'rows': 2,
+            'placeholder': 'Explain the rescheduling decision',
+        }),
+    )
+
+    def clean(self):
+        cleaned = super().clean()
+        start = cleaned.get('start_time')
+        end = cleaned.get('end_time')
+        if start and end and end <= start:
+            raise forms.ValidationError('The rescheduled end time must be after the start time.')
+        return cleaned
+
+
 class StaffUserCreateForm(UserCreationForm):
     role = forms.ChoiceField(
         choices=STAFF_ROLE_CHOICES,
         widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    assigned_sections = forms.ModelMultipleChoiceField(
+        queryset=RailwaySection.objects.filter(is_active=True).order_by('section_code'),
+        required=False,
+        widget=forms.SelectMultiple(attrs={'class': 'form-select', 'size': '5'}),
+    )
+    is_available = forms.BooleanField(
+        required=False,
+        initial=True,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
     )
 
     class Meta(UserCreationForm.Meta):
@@ -244,6 +381,12 @@ class StaffUserCreateForm(UserCreationForm):
         user = super().save(commit=commit)
         if commit:
             assign_staff_role(user, self.cleaned_data['role'])
+            for section in self.cleaned_data['assigned_sections']:
+                StaffSectionAssignment.objects.create(
+                    user=user,
+                    section=section,
+                    is_available=self.cleaned_data['is_available'],
+                )
         return user
 
 
@@ -251,6 +394,16 @@ class StaffUserUpdateForm(forms.ModelForm):
     role = forms.ChoiceField(
         choices=STAFF_ROLE_CHOICES,
         widget=forms.Select(attrs={'class': 'form-select'}),
+    )
+    assigned_sections = forms.ModelMultipleChoiceField(
+        queryset=RailwaySection.objects.filter(is_active=True).order_by('section_code'),
+        required=False,
+        widget=forms.SelectMultiple(attrs={'class': 'form-select', 'size': '5'}),
+    )
+    is_available = forms.BooleanField(
+        required=False,
+        initial=True,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
     )
 
     class Meta:
@@ -284,11 +437,31 @@ class StaffUserUpdateForm(forms.ModelForm):
                 ),
                 'Admin' if self.instance.is_superuser else 'Maintenance Engineer',
             )
+        assignments = StaffSectionAssignment.objects.filter(
+            user=self.instance
+        )
+        self.fields['assigned_sections'].initial = [
+            assignment.section_id for assignment in assignments
+        ]
+        self.fields['is_available'].initial = (
+            assignments.filter(is_available=True).exists()
+            if assignments.exists()
+            else True
+        )
 
     def save(self, commit=True):
         user = super().save(commit=commit)
         if commit:
             assign_staff_role(user, self.cleaned_data['role'])
+            StaffSectionAssignment.objects.filter(user=user).exclude(
+                section__in=self.cleaned_data['assigned_sections']
+            ).delete()
+            for section in self.cleaned_data['assigned_sections']:
+                StaffSectionAssignment.objects.update_or_create(
+                    user=user,
+                    section=section,
+                    defaults={'is_available': self.cleaned_data['is_available']},
+                )
         return user
 
 

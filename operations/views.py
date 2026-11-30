@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError
@@ -28,6 +29,11 @@ from .forms import (
     MaintenanceEvidenceForm,
     MaintenanceProgressForm,
     RejectBlockPlanForm,
+    RescheduleBlockPlanForm,
+    RailwayZoneForm,
+    RailwayDivisionForm,
+    RailwayStationForm,
+    RailwayAssetForm,
     STAFF_ROLE_CHOICES,
     RailwaySectionForm,
     StaffUserCreateForm,
@@ -44,7 +50,12 @@ from .models import (
     MaintenanceRequest,
     MaintenanceProgressEvent,
     Notification,
+    LiveTrainSnapshot,
     RailwaySection,
+    RailwayZone,
+    RailwayDivision,
+    RailwayStation,
+    RailwayAsset,
     Train,
     TrainSchedule,
 )
@@ -87,9 +98,11 @@ def can_access_maintenance_request(user, maintenance_request):
 def live_train_status(request):
     result = None
     train_number = ""
+    train_name = ""
 
     if request.method == "GET":
         train_number = request.GET.get("train_number", "").strip()
+        train_name = request.GET.get("train_name", "").strip()
 
         if train_number:
             if not train_number.isdigit() or len(train_number) != 5:
@@ -99,6 +112,32 @@ def live_train_status(request):
                 }
             else:
                 result = get_live_train_status(train_number)
+        elif train_name:
+            matching_trains = Train.objects.filter(
+                train_name__icontains=train_name
+            ).order_by("train_number")[:5]
+            if not matching_trains:
+                result = {
+                    "success": False,
+                    "message": "No registered train matched that train name.",
+                }
+            else:
+                live_results = [
+                    get_live_train_status(train.train_number)
+                    for train in matching_trains
+                ]
+                result = {
+                    "success": True,
+                    "multiple": True,
+                    "matches": [
+                        {
+                            "train_number": train.train_number,
+                            "train_name": train.train_name,
+                            "live": live_result,
+                        }
+                        for train, live_result in zip(matching_trains, live_results)
+                    ],
+                }
 
     return render(
         request,
@@ -106,6 +145,7 @@ def live_train_status(request):
         {
             "result": result,
             "train_number": train_number,
+            "train_name": train_name,
         }
     )
 
@@ -588,7 +628,12 @@ def get_candidate_times(candidate):
     return start_time, end_time
 
 
-def candidate_has_conflict(maintenance_request, start_time, end_time):
+def candidate_has_conflict(
+    maintenance_request,
+    start_time,
+    end_time,
+    exclude_plan_id=None,
+):
     """Check a proposed slot against train schedules and active block plans."""
     if not start_time or not end_time or end_time <= start_time:
         return "The selected time slot is invalid."
@@ -602,20 +647,26 @@ def candidate_has_conflict(maintenance_request, start_time, end_time):
     if train_conflict:
         return "The selected time slot conflicts with a train schedule."
 
-    active_plan_conflict = BlockPlan.objects.filter(
+    active_plans = BlockPlan.objects.filter(
         maintenance_request__section=maintenance_request.section,
         status__in=["PROPOSED", "APPROVED"],
         start_time__lt=end_time,
         end_time__gt=start_time,
-    ).exists()
+    )
+    if exclude_plan_id is not None:
+        active_plans = active_plans.exclude(id=exclude_plan_id)
+    active_plan_conflict = active_plans.exists()
 
     if active_plan_conflict:
         return "The selected time slot conflicts with an existing block plan."
 
-    already_has_active_plan = BlockPlan.objects.filter(
+    already_active = BlockPlan.objects.filter(
         maintenance_request=maintenance_request,
         status__in=["PROPOSED", "APPROVED"],
-    ).exists()
+    )
+    if exclude_plan_id is not None:
+        already_active = already_active.exclude(id=exclude_plan_id)
+    already_has_active_plan = already_active.exists()
 
     if already_has_active_plan:
         return "This maintenance request already has an active block plan."
@@ -660,6 +711,41 @@ def home(request):
             "maintenance_request__section",
         ).order_by("start_time")
 
+        now = timezone.now()
+        recent_snapshots = LiveTrainSnapshot.objects.filter(
+            fetched_at__gte=now - timedelta(hours=6)
+        ).order_by("-fetched_at")
+        snapshot_by_train = {}
+        for snapshot in recent_snapshots:
+            snapshot_by_train.setdefault(snapshot.train_number, snapshot)
+        delayed_trains = 0
+        running_trains = 0
+        for snapshot in snapshot_by_train.values():
+            raw = snapshot.raw_data if isinstance(snapshot.raw_data, dict) else {}
+            status_text = str(raw.get("status") or snapshot.status).lower()
+            if "run" in status_text:
+                running_trains += 1
+            delay = raw.get("delay")
+            delay_minutes = (
+                delay.get("minutes", 0)
+                if isinstance(delay, dict)
+                else delay
+            )
+            try:
+                if int(delay_minutes or 0) >= 30:
+                    delayed_trains += 1
+            except (TypeError, ValueError):
+                pass
+        approaching_movements = movements.filter(
+            start_time__gte=now,
+            start_time__lte=now + timedelta(hours=2),
+        ).count()
+        active_blocks_count = block_plans.filter(
+            status="APPROVED",
+            start_time__lte=now,
+            end_time__gt=now,
+        ).count()
+
         return render(
             request,
             "operations/controller_dashboard.html",
@@ -679,6 +765,10 @@ def home(request):
                 "approved_blocks": block_plans.filter(
                     status="APPROVED"
                 ).count(),
+                "running_trains": running_trains,
+                "delayed_trains": delayed_trains,
+                "approaching_maintenance_sections": approaching_movements,
+                "active_blocks_now": active_blocks_count,
                 "movements": movements[:50],
                 "block_plans": block_plans,
             },
@@ -718,6 +808,31 @@ def home(request):
                 "completed_requests": requests.filter(
                     status="COMPLETED"
                 ).count(),
+                "approved_requests": requests.filter(
+                    status__in=["PLANNED", "SCHEDULED", "MAINTENANCE_IN_PROGRESS", "COMPLETED"]
+                ).count(),
+                "rejected_requests": requests.filter(
+                    status="REJECTED"
+                ).count(),
+                "scheduled_requests": requests.filter(
+                    status__in=["SCHEDULED", "MAINTENANCE_IN_PROGRESS"]
+                ).count(),
+                "assigned_sections": requests.values(
+                    "section_id"
+                ).distinct().count(),
+                "today_scheduled_requests": (
+                    requests.filter(
+                        block_plan__status="APPROVED",
+                        block_plan__start_time__date=timezone.localdate(),
+                    ).distinct().count()
+                    if is_supervisor(request.user)
+                    else 0
+                ),
+                "in_progress_requests": (
+                    requests.filter(status="MAINTENANCE_IN_PROGRESS").count()
+                    if is_supervisor(request.user)
+                    else 0
+                ),
             },
         )
 
@@ -772,11 +887,20 @@ def dashboard(request):
 
 @planner_or_admin_required
 def section_list(request):
-    sections = RailwaySection.objects.all().order_by("id")
+    search = request.GET.get("q", "").strip()
+    sections = RailwaySection.objects.select_related("zone", "division").all().order_by("section_code")
+    if search:
+        sections = sections.filter(
+            Q(section_code__icontains=search)
+            | Q(name__icontains=search)
+            | Q(from_station__icontains=search)
+            | Q(to_station__icontains=search)
+        )
+    sections = Paginator(sections, 25).get_page(request.GET.get("page"))
     return render(
         request,
         "operations/section_list.html",
-        {"sections": sections},
+        {"sections": sections, "search": search},
     )
 
 
@@ -818,6 +942,58 @@ def section_update(request, section_id):
     )
 
 
+@planner_or_admin_required
+def railway_data(request):
+    return render(
+        request,
+        "operations/railway_data.html",
+        {
+            "zones": RailwayZone.objects.prefetch_related("divisions").order_by("code"),
+            "stations": RailwayStation.objects.select_related("division", "division__zone").order_by("code"),
+            "divisions": RailwayDivision.objects.select_related("zone").order_by("zone__code", "code"),
+        },
+    )
+
+
+@admin_required
+@require_POST
+def railway_zone_create(request):
+    form = RailwayZoneForm(request.POST)
+    if form.is_valid():
+        zone = form.save()
+        record_audit(request.user, "railway_zone_created", zone)
+        messages.success(request, "Railway zone created.")
+    else:
+        messages.error(request, "Railway zone data is invalid.")
+    return redirect("railway_data")
+
+
+@admin_required
+@require_POST
+def railway_division_create(request):
+    form = RailwayDivisionForm(request.POST)
+    if form.is_valid():
+        division = form.save()
+        record_audit(request.user, "railway_division_created", division)
+        messages.success(request, "Railway division created.")
+    else:
+        messages.error(request, "Railway division data is invalid.")
+    return redirect("railway_data")
+
+
+@admin_required
+@require_POST
+def railway_station_create(request):
+    form = RailwayStationForm(request.POST)
+    if form.is_valid():
+        station = form.save()
+        record_audit(request.user, "railway_station_created", station)
+        messages.success(request, "Railway station created.")
+    else:
+        messages.error(request, "Railway station data is invalid.")
+    return redirect("railway_data")
+
+
 @admin_required
 def section_delete(request, section_id):
     section = get_object_or_404(RailwaySection, id=section_id)
@@ -842,7 +1018,64 @@ def section_delete(request, section_id):
 
 @planner_or_admin_required
 def assets(request):
-    return redirect("section_list")
+    search = request.GET.get("q", "").strip()
+    assets = RailwayAsset.objects.select_related("section").order_by("asset_code")
+    if search:
+        assets = assets.filter(
+            Q(asset_code__icontains=search)
+            | Q(name__icontains=search)
+            | Q(location__icontains=search)
+        )
+    assets = Paginator(assets, 25).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "operations/asset_list.html",
+        {"assets": assets, "search": search},
+    )
+
+
+@admin_required
+def asset_create(request):
+    form = RailwayAssetForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        asset = form.save()
+        record_audit(request.user, "railway_asset_created", asset)
+        messages.success(request, "Railway asset added successfully.")
+        return redirect("assets")
+    return render(request, "operations/generic_form.html", {
+        "form": form,
+        "page_title": "Add Railway Asset",
+        "cancel_url": reverse("assets"),
+    })
+
+
+@admin_required
+def asset_update(request, asset_id):
+    asset = get_object_or_404(RailwayAsset, id=asset_id)
+    form = RailwayAssetForm(request.POST or None, instance=asset)
+    if request.method == "POST" and form.is_valid():
+        asset = form.save()
+        record_audit(request.user, "railway_asset_updated", asset)
+        messages.success(request, "Railway asset updated successfully.")
+        return redirect("assets")
+    return render(request, "operations/generic_form.html", {
+        "form": form,
+        "page_title": f"Edit Railway Asset: {asset.asset_code}",
+        "cancel_url": reverse("assets"),
+    })
+
+
+@admin_required
+@require_POST
+def asset_delete(request, asset_id):
+    asset = get_object_or_404(RailwayAsset, id=asset_id)
+    try:
+        record_audit(request.user, "railway_asset_deleted", asset)
+        asset.delete()
+        messages.success(request, "Railway asset deleted successfully.")
+    except ProtectedError:
+        messages.error(request, "Cannot delete an asset referenced by maintenance records.")
+    return redirect("assets")
 
 
 # ============================================================
@@ -851,7 +1084,14 @@ def assets(request):
 
 @planner_or_admin_required
 def train_list(request):
+    search = request.GET.get("q", "").strip()
     trains = Train.objects.all().order_by("id")
+    if search:
+        trains = trains.filter(
+            Q(train_number__icontains=search)
+            | Q(train_name__icontains=search)
+        )
+    trains = Paginator(trains, 25).get_page(request.GET.get("page"))
     return render(
         request,
         "operations/train_list.html",
@@ -925,14 +1165,22 @@ def train_delete(request, train_id):
 
 @planner_or_admin_required
 def train_schedule_list(request):
+    search = request.GET.get("q", "").strip()
     schedules = TrainSchedule.objects.select_related(
         "train", "section"
     ).order_by("start_time")
+    if search:
+        schedules = schedules.filter(
+            Q(train__train_number__icontains=search)
+            | Q(train__train_name__icontains=search)
+            | Q(section__section_code__icontains=search)
+        )
+    schedules = Paginator(schedules, 25).get_page(request.GET.get("page"))
 
     return render(
         request,
         "operations/train_schedule_list.html",
-        {"schedules": schedules},
+        {"schedules": schedules, "search": search},
     )
 
 
@@ -996,9 +1244,19 @@ def train_schedule_delete(request, schedule_id):
 
 @maintenance_staff_required
 def maintenance_request_list(request):
+    search = request.GET.get("q", "").strip()
+    selected_status = request.GET.get("status", "").strip()
     maintenance_requests = MaintenanceRequest.objects.select_related(
-        "section"
+        "section", "submitted_by", "assigned_to", "asset"
     ).order_by("-created_at")
+    if search:
+        maintenance_requests = maintenance_requests.filter(
+            Q(description__icontains=search)
+            | Q(section__section_code__icontains=search)
+            | Q(section__name__icontains=search)
+        )
+    if selected_status in dict(MaintenanceRequest.STATUS_CHOICES):
+        maintenance_requests = maintenance_requests.filter(status=selected_status)
 
     if not (is_admin(request.user) or is_controller(request.user)):
         if is_engineer(request.user):
@@ -1011,6 +1269,10 @@ def maintenance_request_list(request):
             )
         else:
             maintenance_requests = maintenance_requests.none()
+    maintenance_requests = Paginator(
+        maintenance_requests,
+        25,
+    ).get_page(request.GET.get("page"))
 
     return render(
         request,
@@ -1023,6 +1285,9 @@ def maintenance_request_list(request):
                 or is_controller(request.user)
                 or is_engineer(request.user)
             ),
+            "search": search,
+            "selected_status": selected_status,
+            "status_choices": MaintenanceRequest.STATUS_CHOICES,
         },
     )
 
@@ -1038,32 +1303,45 @@ def maintenance_request_create(request):
         return redirect("maintenance_request_list")
 
     if request.method == "POST":
-        form = MaintenanceRequestForm(request.POST)
+        form = MaintenanceRequestForm(request.POST, request.FILES)
         if form.is_valid():
-            maintenance_request = form.save(commit=False)
-            maintenance_request.submitted_by = request.user
-            maintenance_request.status = "PENDING"
-            maintenance_request.save()
-            record_audit(
-                request.user,
-                'maintenance_request_submitted',
-                maintenance_request,
-                {
-                    'section': maintenance_request.section.section_code,
-                    'priority': maintenance_request.priority,
-                },
-            )
-            notify_roles(
-                ('Admin', 'Operations Controller', 'Planner'),
-                f'New maintenance request {maintenance_request.id} requires review.',
-                reverse('maintenance_request_list'),
-                exclude_user=request.user,
-            )
-            messages.success(
-                request,
-                "Maintenance request submitted successfully!",
-            )
-            return redirect("maintenance_request_list")
+            duplicate = MaintenanceRequest.objects.filter(
+                section=form.cleaned_data['section'],
+                work_type=form.cleaned_data['work_type'],
+                description__iexact=form.cleaned_data['description'].strip(),
+                status__in=['PENDING', 'UNDER_REVIEW', 'AI_PLANNING', 'AWAITING_APPROVAL', 'PLANNED', 'SCHEDULED'],
+            ).exists()
+            if duplicate:
+                form.add_error(
+                    'description',
+                    'A duplicate active maintenance request already exists for this section and work type.',
+                )
+            else:
+                maintenance_request = form.save(commit=False)
+                maintenance_request.submitted_by = request.user
+                maintenance_request.status = "PENDING"
+                maintenance_request.save()
+                record_audit(
+                    request.user,
+                    'maintenance_request_submitted',
+                    maintenance_request,
+                    {
+                        'section': maintenance_request.section.section_code,
+                        'priority': maintenance_request.priority,
+                        'asset': maintenance_request.asset.asset_code if maintenance_request.asset else None,
+                    },
+                )
+                notify_roles(
+                    ('Admin', 'Operations Controller', 'Planner'),
+                    f'New maintenance request {maintenance_request.id} requires review.',
+                    reverse('maintenance_request_list'),
+                    exclude_user=request.user,
+                )
+                messages.success(
+                    request,
+                    "Maintenance request submitted successfully!",
+                )
+                return redirect("maintenance_request_list")
     else:
         form = MaintenanceRequestForm()
 
@@ -1293,8 +1571,14 @@ def ai_block_planner(request):
                             exclude_user=request.user,
                         )
 
-                        locked_request.status = "PLANNED"
+                        locked_request.status = "AWAITING_APPROVAL"
                         locked_request.save(update_fields=["status"])
+                        notify_roles(
+                            ('Admin',),
+                            f'AI planning generated block plan {proposed_plan.id} for approval.',
+                            reverse('block_plan_list'),
+                            exclude_user=request.user,
+                        )
 
                         messages.success(
                             request,
@@ -1325,10 +1609,20 @@ def ai_block_planner(request):
 
 @maintenance_staff_required
 def block_plan_list(request):
+    search = request.GET.get("q", "").strip()
+    selected_status = request.GET.get("status", "").strip()
     block_plans = BlockPlan.objects.select_related(
         "maintenance_request",
         "maintenance_request__section",
+        "decided_by",
     ).order_by("-created_at")
+    if search:
+        block_plans = block_plans.filter(
+            Q(maintenance_request__section__section_code__icontains=search)
+            | Q(maintenance_request__description__icontains=search)
+        )
+    if selected_status in dict(BlockPlan.STATUS_CHOICES):
+        block_plans = block_plans.filter(status=selected_status)
 
     if not (is_admin(request.user) or is_controller(request.user)):
         if is_engineer(request.user):
@@ -1341,6 +1635,9 @@ def block_plan_list(request):
             )
         else:
             block_plans = block_plans.none()
+    approved_count = block_plans.filter(status="APPROVED").count()
+    cancelled_count = block_plans.filter(status="CANCELLED").count()
+    block_plans = Paginator(block_plans, 25).get_page(request.GET.get("page"))
 
     return render(
         request,
@@ -1348,8 +1645,11 @@ def block_plan_list(request):
         {
             "block_plans": block_plans,
             "can_approve": is_admin(request.user),
-            "approved_count": block_plans.filter(status="APPROVED").count(),
-            "cancelled_count": block_plans.filter(status="CANCELLED").count(),
+            "approved_count": approved_count,
+            "cancelled_count": cancelled_count,
+            "search": search,
+            "selected_status": selected_status,
+            "status_choices": BlockPlan.STATUS_CHOICES,
         },
     )
 
@@ -1379,6 +1679,8 @@ def approve_block_plan(request, plan_id):
                 "decision_reason",
             ]
         )
+        plan.maintenance_request.status = "SCHEDULED"
+        plan.maintenance_request.save(update_fields=["status"])
         execution, created = MaintenanceExecution.objects.get_or_create(
             maintenance_request=plan.maintenance_request,
         )
@@ -1456,7 +1758,7 @@ def reject_block_plan(request, plan_id):
             maintenance_request=maintenance_request,
             status__in=["PROPOSED", "APPROVED"],
         ).exists():
-            maintenance_request.status = "PENDING"
+            maintenance_request.status = "REJECTED"
             maintenance_request.save(update_fields=["status"])
         notify_request_participants(
             maintenance_request,
@@ -1466,6 +1768,91 @@ def reject_block_plan(request, plan_id):
         )
 
     messages.success(request, "Block plan rejected and the reason recorded.")
+    return redirect("block_plan_list")
+
+
+@admin_required
+@require_POST
+def reschedule_block_plan(request, plan_id):
+    form = RescheduleBlockPlanForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Enter a valid replacement slot and rescheduling reason.")
+        return redirect("block_plan_list")
+
+    with transaction.atomic():
+        plan = get_object_or_404(
+            BlockPlan.objects.select_for_update().select_related(
+                "maintenance_request",
+            ),
+            id=plan_id,
+        )
+        if plan.status not in ["PROPOSED", "APPROVED"]:
+            messages.error(request, "Only proposed or approved plans can be rescheduled.")
+            return redirect("block_plan_list")
+
+        start_time = form.cleaned_data["start_time"]
+        end_time = form.cleaned_data["end_time"]
+        start_time = (
+            timezone.make_aware(start_time)
+            if timezone.is_naive(start_time)
+            else start_time
+        )
+        end_time = (
+            timezone.make_aware(end_time)
+            if timezone.is_naive(end_time)
+            else end_time
+        )
+        conflict_message = candidate_has_conflict(
+            plan.maintenance_request,
+            start_time,
+            end_time,
+            exclude_plan_id=plan.id,
+        )
+        if conflict_message:
+            messages.error(request, conflict_message)
+            return redirect("block_plan_list")
+
+        plan.status = "RESCHEDULED"
+        plan.reschedule_reason = form.cleaned_data["reason"]
+        plan.decided_by = request.user
+        plan.decided_at = timezone.now()
+        plan.save(
+            update_fields=[
+                "status",
+                "reschedule_reason",
+                "decided_by",
+                "decided_at",
+            ]
+        )
+        replacement = BlockPlan.objects.create(
+            maintenance_request=plan.maintenance_request,
+            start_time=start_time,
+            end_time=end_time,
+            status="PROPOSED",
+            rescheduled_from=plan,
+            decision_reason="",
+        )
+        plan.maintenance_request.status = "AWAITING_APPROVAL"
+        plan.maintenance_request.save(update_fields=["status"])
+        record_audit(
+            request.user,
+            "block_plan_rescheduled",
+            plan,
+            {
+                "reason": plan.reschedule_reason,
+                "replacement_plan": replacement.id,
+                "start_time": start_time.isoformat(),
+                "end_time": end_time.isoformat(),
+            },
+        )
+        notify_request_participants(
+            plan.maintenance_request,
+            f"Block plan {plan.id} was rescheduled. Replacement plan {replacement.id} requires approval.",
+            reverse("block_plan_list"),
+            exclude_user=request.user,
+        )
+
+    messages.success(request, "Block plan rescheduled; the replacement is proposed for approval.")
     return redirect("block_plan_list")
 
 
@@ -1666,7 +2053,7 @@ def save_optimized_plans(request):
                 exclude_user=request.user,
             )
 
-            maintenance_request.status = "PLANNED"
+            maintenance_request.status = "AWAITING_APPROVAL"
             maintenance_request.save(update_fields=["status"])
 
     messages.success(
@@ -1678,6 +2065,91 @@ def save_optimized_plans(request):
 # ==========================================
 # REPORTS PAGE
 # ==========================================
+
+@planner_or_admin_required
+def train_conflict_analysis(request):
+    section_id = request.GET.get("section")
+    date_value = request.GET.get("date")
+    selected_section = None
+    try:
+        planning_date = date.fromisoformat(date_value) if date_value else timezone.localdate()
+    except ValueError:
+        planning_date = timezone.localdate()
+        messages.error(request, "Invalid conflict-analysis date.")
+
+    day_start = timezone.make_aware(datetime.combine(planning_date, time.min))
+    day_end = day_start + timedelta(days=1)
+    sections = RailwaySection.objects.filter(is_active=True).order_by("section_code")
+    if section_id:
+        selected_section = sections.filter(id=section_id).first()
+
+    schedules = TrainSchedule.objects.filter(
+        start_time__lt=day_end,
+        end_time__gt=day_start,
+    ).select_related("train", "section").order_by("start_time")
+    plans = BlockPlan.objects.filter(
+        status__in=["PROPOSED", "APPROVED"],
+        start_time__lt=day_end,
+        end_time__gt=day_start,
+    ).select_related("maintenance_request", "maintenance_request__section").order_by("start_time")
+    if selected_section:
+        schedules = schedules.filter(section=selected_section)
+        plans = plans.filter(maintenance_request__section=selected_section)
+
+    conflicts = []
+    for plan in plans:
+        affected = [
+            schedule for schedule in schedules
+            if schedule.start_time < plan.end_time
+            and schedule.end_time > plan.start_time
+        ]
+        if affected:
+            conflicts.append({
+                "plan": plan,
+                "affected": affected,
+                "affected_count": len({schedule.train_id for schedule in affected}),
+            })
+
+    return render(
+        request,
+        "operations/train_conflict_analysis.html",
+        {
+            "sections": sections,
+            "selected_section": selected_section,
+            "planning_date": planning_date,
+            "schedules": schedules,
+            "plans": plans,
+            "conflicts": conflicts,
+            "potential_conflict_count": len(conflicts),
+        },
+    )
+
+
+@planner_or_admin_required
+def block_calendar(request):
+    planning_date = timezone.localdate()
+    date_value = request.GET.get("date")
+    if date_value:
+        try:
+            planning_date = date.fromisoformat(date_value)
+        except ValueError:
+            messages.error(request, "Invalid calendar date.")
+    day_start = timezone.make_aware(datetime.combine(planning_date, time.min))
+    day_end = day_start + timedelta(days=1)
+    plans = BlockPlan.objects.filter(
+        status__in=["PROPOSED", "APPROVED", "RESCHEDULED", "COMPLETED"],
+        start_time__lt=day_end,
+        end_time__gt=day_start,
+    ).select_related("maintenance_request", "maintenance_request__section").order_by("start_time")
+    return render(
+        request,
+        "operations/block_calendar.html",
+        {
+            "planning_date": planning_date,
+            "plans": plans,
+        },
+    )
+
 
 @planner_or_admin_required
 def reports(request):

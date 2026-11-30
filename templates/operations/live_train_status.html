@@ -27,7 +27,7 @@
 
                 <div class="row g-3 align-items-end">
 
-                    <div class="col-md-8">
+                    <div class="col-md-5">
                         <label class="form-label fw-semibold">
                             Train Number
                         </label>
@@ -42,6 +42,13 @@
                             pattern="[0-9]{5}"
                             required
                         >
+                    </div>
+
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Train Name</label>
+                        <input type="text" name="train_name" class="form-control form-control-lg"
+                               placeholder="Search registered train name"
+                               value="{{ train_name }}" maxlength="100">
                     </div>
 
                     <div class="col-md-4">
@@ -64,6 +71,30 @@
 
         {% if result.success %}
 
+            {% if result.multiple %}
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3"><h5 class="mb-0">Registered train name matches</h5></div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light"><tr><th>Train</th><th>Result</th><th>Current / Next station</th><th>Delay / Freshness</th></tr></thead>
+                        <tbody>
+                            {% for match in result.matches %}
+                            <tr>
+                                <td>{{ match.train_number }}<br><small>{{ match.train_name }}</small></td>
+                                {% if match.live.success %}
+                                <td>{{ match.live.data.status|default:"Information Available" }}</td>
+                                <td>{{ match.live.data.currentStation.name|default:"Not Available" }} / {{ match.live.data.nextStation.name|default:"Not Available" }}</td>
+                                <td>{{ match.live.data.delay.minutes|default:"N/A" }} min / {{ match.live.data.freshness.state|default:"Unknown" }}</td>
+                                {% else %}
+                                <td colspan="3" class="text-muted">{{ match.live.message }}</td>
+                                {% endif %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% else %}
             {% with train=result.data %}
 
             <div class="card border-0 shadow-sm">
@@ -166,6 +197,9 @@
                                 </h5>
                             </div>
                         </div>
+                        <div class="col-md-4"><div class="bg-light rounded p-3"><small class="text-muted">Last Reported Location / Time</small><h6 class="fw-bold mt-2">{{ train.lastReportedStation.name|default:train.currentStation.name|default:"Not Available" }} / {{ train.lastReportedTime|default:"Not Available" }}</h6></div></div>
+                        <div class="col-md-4"><div class="bg-light rounded p-3"><small class="text-muted">Scheduled Arrival / Departure</small><h6 class="fw-bold mt-2">{{ train.scheduledArrival|default:"N/A" }} / {{ train.scheduledDeparture|default:"N/A" }}</h6></div></div>
+                        <div class="col-md-4"><div class="bg-light rounded p-3"><small class="text-muted">Actual Arrival / Departure</small><h6 class="fw-bold mt-2">{{ train.actualArrival|default:"N/A" }} / {{ train.actualDeparture|default:"N/A" }}</h6></div></div>
 
                     </div>
 
@@ -173,6 +207,7 @@
             </div>
 
             {% endwith %}
+            {% endif %}
 
         {% else %}
 

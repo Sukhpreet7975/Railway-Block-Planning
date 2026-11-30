@@ -297,6 +297,10 @@
                                 <th>Recommended End</th>
                                 <th>Available Duration</th>
                                 <th>Time Difference</th>
+                                <th>Affected trains</th>
+                                <th>Traffic intensity</th>
+                                <th>Availability impact</th>
+                                <th>Reason</th>
                                 <th>Action</th>
                             </tr>
                         </thead>
@@ -367,6 +371,25 @@
                                         {{ slot.difference_minutes }} min
                                     {% endif %}
                                 </td>
+
+                                <td>
+                                    <span class="badge bg-light text-dark border">
+                                        {{ slot.affected_trains }}
+                                    </span>
+                                </td>
+
+                                <td>
+                                    {% if slot.traffic_intensity == 'Low' %}
+                                        <span class="badge bg-success">Low</span>
+                                    {% elif slot.traffic_intensity == 'Medium' %}
+                                        <span class="badge bg-warning text-dark">Medium</span>
+                                    {% else %}
+                                        <span class="badge bg-danger">High</span>
+                                    {% endif %}
+                                </td>
+
+                                <td>{{ slot.asset_availability_impact_percent }}%</td>
+                                <td style="min-width: 220px;">{{ slot.reason }}</td>
 
 
                                 <!-- Save Plan -->

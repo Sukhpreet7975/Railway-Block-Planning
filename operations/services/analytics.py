@@ -7,6 +7,7 @@ from operations.models import (
     Train,
     MaintenanceRequest,
     BlockPlan,
+    LiveTrainSnapshot,
 )
 from django.contrib.auth import get_user_model
 
@@ -251,6 +252,24 @@ def get_dashboard_analytics(planning_date, period='daily'):
 
         'cancelled_blocks': BlockPlan.objects.filter(
             status='CANCELLED'
+        ).count(),
+        'rescheduled_blocks': BlockPlan.objects.filter(
+            status='RESCHEDULED'
+        ).count(),
+        'stale_train_snapshots': LiveTrainSnapshot.objects.filter(
+            is_stale=True,
+            fetched_at__gte=window_start,
+            fetched_at__lt=window_end,
+        ).count(),
+        'completed_in_period': MaintenanceRequest.objects.filter(
+            status='COMPLETED',
+            created_at__gte=window_start,
+            created_at__lt=window_end,
+        ).count(),
+        'ai_scheduled_plans': BlockPlan.objects.filter(
+            created_at__gte=window_start,
+            created_at__lt=window_end,
+            status__in=['PROPOSED', 'APPROVED', 'COMPLETED'],
         ).count(),
 
         # Completed requests across all dates.

@@ -11,6 +11,11 @@ from .models import (
     AuditLog,
     Notification,
     LiveTrainSnapshot,
+    RailwayZone,
+    RailwayDivision,
+    RailwayStation,
+    RailwayAsset,
+    StaffSectionAssignment,
 )
 
 @admin.register(RailwaySection)
@@ -130,3 +135,37 @@ class LiveTrainSnapshotAdmin(admin.ModelAdmin):
         'raw_data',
         'fetched_at',
     )
+
+
+@admin.register(RailwayZone)
+class RailwayZoneAdmin(admin.ModelAdmin):
+    list_display = ('code', 'name')
+    search_fields = ('code', 'name')
+
+
+@admin.register(RailwayDivision)
+class RailwayDivisionAdmin(admin.ModelAdmin):
+    list_display = ('zone', 'code', 'name')
+    list_filter = ('zone',)
+    search_fields = ('code', 'name')
+
+
+@admin.register(RailwayStation)
+class RailwayStationAdmin(admin.ModelAdmin):
+    list_display = ('code', 'name', 'division')
+    list_filter = ('division',)
+    search_fields = ('code', 'name')
+
+
+@admin.register(RailwayAsset)
+class RailwayAssetAdmin(admin.ModelAdmin):
+    list_display = ('asset_code', 'name', 'asset_type', 'section', 'is_active')
+    list_filter = ('asset_type', 'is_active', 'section')
+    search_fields = ('asset_code', 'name', 'location')
+
+
+@admin.register(StaffSectionAssignment)
+class StaffSectionAssignmentAdmin(admin.ModelAdmin):
+    list_display = ('user', 'section', 'is_available', 'assigned_at')
+    list_filter = ('is_available', 'section')
+    search_fields = ('user__username', 'section__section_code')

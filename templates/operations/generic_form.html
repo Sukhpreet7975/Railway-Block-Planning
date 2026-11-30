@@ -1,0 +1,14 @@
+{% extends 'operations/base.html' %}
+{% block title %}{{ page_title }} | Railway Operations{% endblock %}
+{% block content %}
+<div class="container-fluid">
+  <div class="mb-4"><h2 class="fw-bold">{{ page_title }}</h2></div>
+  <div class="card border-0 shadow-sm"><div class="card-body">
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}
+      {% for field in form %}<div class="mb-3"><label class="form-label">{{ field.label }}</label>{{ field }}{% if field.errors %}<div class="text-danger small">{{ field.errors }}</div>{% endif %}{% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}</div>{% endfor %}
+      {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+      <button class="btn btn-primary">Save</button><a href="{{ cancel_url }}" class="btn btn-secondary">Cancel</a>
+    </form>
+  </div></div>
+</div>
+{% endblock %}

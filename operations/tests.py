@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from django.test import TestCase
 from django.contrib.auth.models import Group, User
 from django.core import mail
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
@@ -14,6 +15,10 @@ from django.urls import reverse
 
 from operations.models import (
     RailwaySection,
+    RailwayAsset,
+    RailwayZone,
+    RailwayDivision,
+    RailwayStation,
     MaintenanceRequest,
     BlockPlan,
     MaintenanceExecution,
@@ -415,6 +420,75 @@ class MultiRequestOptimizerTests(TestCase):
         self.assertEqual(len(result['live_context']['trains']), 2)
 
 
+class OptimizedRailwayDataTests(TestCase):
+    def test_asset_crud_and_railway_data_pages_render(self):
+        admin = User.objects.create_user(
+            username='optimized-admin',
+            password='test-password',
+        )
+        Group.objects.get_or_create(name='Admin')[0].user_set.add(admin)
+        section = RailwaySection.objects.create(
+            section_code='OPT-DATA',
+            name='Optimized Section',
+            from_station='A',
+            to_station='B',
+        )
+        zone = RailwayZone.objects.create(code='NR', name='Northern Railway')
+        division = RailwayDivision.objects.create(
+            zone=zone,
+            code='LDH',
+            name='Ludhiana Division',
+        )
+        RailwayStation.objects.create(
+            division=division,
+            code='LDH',
+            name='Ludhiana Junction',
+        )
+        self.client.force_login(admin)
+
+        data_response = self.client.get(reverse('railway_data'))
+        asset_response = self.client.get(reverse('assets'))
+        create_response = self.client.post(
+            reverse('asset_create'),
+            {
+                'section': section.id,
+                'asset_code': 'ASSET-001',
+                'name': 'Track Sensor',
+                'asset_type': 'TRACK',
+                'location': 'KM 12',
+                'condition': 'GOOD',
+                'is_active': 'on',
+            },
+        )
+
+        self.assertEqual(data_response.status_code, 200)
+        self.assertEqual(asset_response.status_code, 200)
+        self.assertRedirects(create_response, reverse('assets'))
+        self.assertTrue(
+            RailwayAsset.objects.filter(asset_code='ASSET-001').exists()
+        )
+
+    def test_schedule_and_block_constraints_reject_invalid_intervals(self):
+        section = RailwaySection.objects.create(
+            section_code='CONSTRAINT',
+            name='Constraint Section',
+            from_station='A',
+            to_station='B',
+        )
+        train = Train.objects.create(
+            train_number='12999',
+            train_name='Constraint Express',
+        )
+        schedule = TrainSchedule(
+            train=train,
+            section=section,
+            start_time=timezone.now(),
+            end_time=timezone.now() - timedelta(minutes=1),
+        )
+        with self.assertRaises(ValidationError):
+            schedule.full_clean()
+
+
 class RoleWorkflowTests(TestCase):
 
     def setUp(self):
@@ -550,12 +624,12 @@ class RoleWorkflowTests(TestCase):
         response = self.client.get(reverse('maintenance_request_list'))
 
         self.assertEqual(response.status_code, 200)
-        visible_ids = list(
-            response.context['maintenance_requests'].values_list(
-                'id',
-                flat=True,
-            )
-        )
+        request_page = response.context['maintenance_requests']
+        request_rows = getattr(request_page, 'object_list', request_page)
+        visible_ids = [
+            row.id if hasattr(row, 'id') else row
+            for row in request_rows
+        ]
         self.assertIn(assigned_request.id, visible_ids)
         self.assertNotIn(unassigned_request.id, visible_ids)
 
@@ -638,7 +712,7 @@ class RoleWorkflowTests(TestCase):
         )
         self.assertEqual(plan.decided_by, self.admin)
         self.assertIsNotNone(plan.decided_at)
-        self.assertEqual(maintenance_request.status, 'PENDING')
+        self.assertEqual(maintenance_request.status, 'REJECTED')
         self.assertTrue(
             AuditLog.objects.filter(
                 action='block_plan_rejected',
@@ -676,6 +750,94 @@ class RoleWorkflowTests(TestCase):
         notification.refresh_from_db()
         self.assertRedirects(response, reverse('notification_list'))
         self.assertIsNotNone(notification.read_at)
+
+    def test_admin_can_reschedule_and_create_replacement_plan(self):
+        maintenance_request = self.make_request(self.engineer)
+        maintenance_request.status = 'AWAITING_APPROVAL'
+        maintenance_request.save(update_fields=['status'])
+        plan_start = timezone.now() + timedelta(days=1)
+        plan = BlockPlan.objects.create(
+            maintenance_request=maintenance_request,
+            start_time=plan_start,
+            end_time=plan_start + timedelta(minutes=45),
+            status='APPROVED',
+        )
+        self.client.force_login(self.admin)
+        replacement_start = timezone.now() + timedelta(days=2)
+        replacement_end = replacement_start + timedelta(minutes=45)
+
+        response = self.client.post(
+            reverse('reschedule_block_plan', args=[plan.id]),
+            {
+                'start_time': replacement_start.strftime('%Y-%m-%dT%H:%M'),
+                'end_time': replacement_end.strftime('%Y-%m-%dT%H:%M'),
+                'reason': 'Conflict with controlled train movement.',
+            },
+        )
+
+        plan.refresh_from_db()
+        maintenance_request.refresh_from_db()
+        replacement = maintenance_request.block_plan.filter(status='PROPOSED').first()
+        self.assertRedirects(response, reverse('block_plan_list'))
+        self.assertEqual(plan.status, 'RESCHEDULED')
+        self.assertIsNotNone(replacement)
+        self.assertEqual(replacement.rescheduled_from, plan)
+        self.assertEqual(maintenance_request.status, 'AWAITING_APPROVAL')
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action='block_plan_rescheduled',
+                object_id=str(plan.id),
+            ).exists()
+        )
+
+    def test_duplicate_active_request_is_rejected(self):
+        first_request = self.make_request(self.engineer)
+        first_request.description = 'Cracked rail section'
+        first_request.status = 'PENDING'
+        first_request.save(update_fields=['description', 'status'])
+        self.client.force_login(self.engineer)
+
+        response = self.client.post(
+            reverse('maintenance_request_create'),
+            {
+                'section': self.section.id,
+                'work_type': 'TRACK_REPAIR',
+                'description': 'Cracked rail section',
+                'duration_minutes': 45,
+                'priority': 'HIGH',
+                'workers_required': 2,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'duplicate active maintenance request')
+        self.assertEqual(
+            MaintenanceRequest.objects.filter(
+                description='Cracked rail section'
+            ).count(),
+            1,
+        )
+
+    def test_controller_conflict_and_calendar_pages_render(self):
+        self.client.force_login(
+            User.objects.filter(username='controller').first()
+            or self.admin
+        )
+        # The regular role setup has no controller user; Admin has controller access
+        # and is valid for these read-only planning views.
+        conflict_response = self.client.get(reverse('train_conflict_analysis'))
+        calendar_response = self.client.get(reverse('block_calendar'))
+
+        self.assertEqual(conflict_response.status_code, 200)
+        self.assertTemplateUsed(
+            conflict_response,
+            'operations/train_conflict_analysis.html',
+        )
+        self.assertEqual(calendar_response.status_code, 200)
+        self.assertTemplateUsed(
+            calendar_response,
+            'operations/block_calendar.html',
+        )
 
     def test_non_admin_cannot_reject_plan(self):
         maintenance_request = self.make_request(self.engineer)
