@@ -30,7 +30,7 @@
                 <span>
                     <i class="bi bi-clock text-primary"></i>
                     Planning Window:
-                    <strong>07:00 - 22:00</strong>
+                    <strong>00:00 - 24:00</strong>
                 </span>
             </div>
         </div>
@@ -148,6 +148,51 @@
             </div>
         </div>
 
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-xl-3 col-sm-6">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Registered Users</small>
+                <h3 class="fw-bold mb-0">{{ total_registered_users }}</h3>
+            </div></div>
+        </div>
+        <div class="col-xl-3 col-sm-6">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Railway Staff</small>
+                <h3 class="fw-bold mb-0">{{ total_railway_staff }}</h3>
+            </div></div>
+        </div>
+        <div class="col-xl-3 col-sm-6">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Maintenance Requests</small>
+                <h3 class="fw-bold mb-0">{{ total_maintenance_requests }}</h3>
+            </div></div>
+        </div>
+        <div class="col-xl-3 col-sm-6">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Requests with Approved Blocks</small>
+                <h3 class="fw-bold mb-0">{{ approved_requests }}</h3>
+            </div></div>
+        </div>
+        <div class="col-xl-3 col-sm-6">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Scheduled Blocks</small>
+                <h3 class="fw-bold mb-0">{{ scheduled_blocks }}</h3>
+            </div></div>
+        </div>
+        <div class="col-xl-3 col-sm-6">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Active Blocks Now</small>
+                <h3 class="fw-bold mb-0">{{ active_blocks }}</h3>
+            </div></div>
+        </div>
+        <div class="col-xl-3 col-sm-6">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Cancelled Blocks</small>
+                <h3 class="fw-bold mb-0">{{ cancelled_blocks }}</h3>
+            </div></div>
+        </div>
     </div>
 
 

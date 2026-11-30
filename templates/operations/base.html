@@ -57,49 +57,89 @@
                 About Project
             </a>
 
-            <a href="{% url 'section_list' %}" class="nav-link-custom">
-                <i class="bi bi-signpost-2"></i>
-                Railway Assets
-            </a>
+            {% if user_roles.admin %}
+                <a href="{% url 'user_management_list' %}" class="nav-link-custom">
+                    <i class="bi bi-people"></i>
+                    User Management
+                </a>
+            {% endif %}
 
-            <a href="{% url 'train_schedule_list' %}" class="nav-link-custom">
-                <i class="bi bi-train-front"></i>
-                Train Schedules
-            </a>
+            {% if user_roles.can_plan %}
+                <a href="{% url 'section_list' %}" class="nav-link-custom">
+                    <i class="bi bi-signpost-2"></i>
+                    Railway Assets
+                </a>
 
-            <a href="{% url 'train_list' %}" class="nav-link-custom">
-                <i class="bi bi-train-front"></i>
-                Train Management
-            </a>
+                <a href="{% url 'train_schedule_list' %}" class="nav-link-custom">
+                    <i class="bi bi-train-front"></i>
+                    Train Schedules
+                </a>
+
+                <a href="{% url 'train_list' %}" class="nav-link-custom">
+                    <i class="bi bi-train-front"></i>
+                    Train Management
+                </a>
+            {% endif %}
 
 
             <!-- Operations Menu -->
             <p class="menu-heading">OPERATIONS</p>
 
-            <a href="{% url 'maintenance_request_list' %}" class="nav-link-custom">
-                <i class="bi bi-tools"></i>
-                Maintenance Requests
-            </a>
+            {% if user_roles.can_view_requests %}
+                <a href="{% url 'maintenance_request_list' %}" class="nav-link-custom">
+                    <i class="bi bi-tools"></i>
+                    Maintenance Requests
+                </a>
+            {% endif %}
 
-            <a href="{% url 'ai_block_planner' %}" class="nav-link-custom">
-                <i class="bi bi-cpu"></i>
-                AI Block Planner
-            </a>
+            {% if user_roles.can_suggest %}
+                <a href="{% url 'ai_block_planner' %}" class="nav-link-custom">
+                    <i class="bi bi-cpu"></i>
+                    AI Block Planner
+                </a>
+            {% endif %}
 
-            <a href="{% url 'block_plan_list' %}" class="nav-link-custom">
-                <i class="bi bi-calendar-check"></i>
-                Saved Block Plans
-            </a>
+            {% if user_roles.can_view_live_status %}
+                <a href="{% url 'live_train_status' %}" class="nav-link-custom">
+                    <i class="bi bi-broadcast"></i>
+                    Live Train Status
+                </a>
+            {% endif %}
 
-            <a href="{% url 'optimize_all_requests' %}" class="nav-link-custom">
-                <i class="bi bi-calendar2-check"></i>
-                Multiple Request Optimizer
-            </a>
+            {% if user_roles.can_view_requests %}
+                <a href="{% url 'block_plan_list' %}" class="nav-link-custom">
+                    <i class="bi bi-calendar-check"></i>
+                    Saved Block Plans
+                </a>
+                <a href="{% url 'notification_list' %}" class="nav-link-custom">
+                    <i class="bi bi-bell"></i>
+                    Notifications
+                    {% if user_roles.unread_notifications %}
+                        <span class="badge bg-danger">{{ user_roles.unread_notifications }}</span>
+                    {% endif %}
+                </a>
+            {% endif %}
 
-            <a href="{% url 'reports' %}" class="nav-link-custom">
-                <i class="bi bi-file-earmark-bar-graph"></i>
-                Reports
-            </a>
+            {% if user_roles.can_optimize %}
+                <a href="{% url 'optimize_all_requests' %}" class="nav-link-custom">
+                    <i class="bi bi-calendar2-check"></i>
+                    Multiple Request Optimizer
+                </a>
+            {% endif %}
+
+            {% if user_roles.admin %}
+                <a href="{% url 'audit_log_list' %}" class="nav-link-custom">
+                    <i class="bi bi-journal-text"></i>
+                    Audit Log
+                </a>
+            {% endif %}
+
+            {% if user_roles.can_optimize %}
+                <a href="{% url 'reports' %}" class="nav-link-custom">
+                    <i class="bi bi-file-earmark-bar-graph"></i>
+                    Reports
+                </a>
+            {% endif %}
 
 
             <!-- Sidebar Bottom -->

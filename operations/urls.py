@@ -28,7 +28,26 @@ urlpatterns = [
 
     path('section/<int:section_id>/', views.section_details, name='section_details'),
     path('request-demo/', views.request_demo, name='request_demo'),
-
+path('live-train-status/', views.live_train_status, name='live_train_status'),
+    path('notifications/', views.notification_list, name='notification_list'),
+    path(
+        'notifications/<int:notification_id>/read/',
+        views.mark_notification_read,
+        name='mark_notification_read',
+    ),
+    path('audit-log/', views.audit_log_list, name='audit_log_list'),
+    path('users/', views.user_management_list, name='user_management_list'),
+    path('users/add/', views.user_management_create, name='user_management_create'),
+    path(
+        'users/<int:user_id>/edit/',
+        views.user_management_update,
+        name='user_management_update',
+    ),
+    path(
+        'users/<int:user_id>/password-reset/',
+        views.send_user_password_reset,
+        name='send_user_password_reset',
+    ),
     # Maintenance Request CRUD
     path(
         'maintenance-requests/',
@@ -53,6 +72,31 @@ urlpatterns = [
         views.maintenance_request_delete,
         name='maintenance_request_delete'
     ),
+    path(
+        'maintenance-requests/<int:request_id>/work/',
+        views.maintenance_work,
+        name='maintenance_work',
+    ),
+    path(
+        'maintenance-requests/<int:request_id>/evidence/',
+        views.upload_maintenance_evidence,
+        name='upload_maintenance_evidence',
+    ),
+    path(
+        'maintenance-requests/<int:request_id>/verify/',
+        views.verify_maintenance_work,
+        name='verify_maintenance_work',
+    ),
+    path(
+        'maintenance-requests/<int:request_id>/release/',
+        views.release_maintenance_block,
+        name='release_maintenance_block',
+    ),
+    path(
+        'maintenance-evidence/<int:evidence_id>/download/',
+        views.download_maintenance_evidence,
+        name='download_maintenance_evidence',
+    ),
 
     path(
         'ai-planner/',
@@ -70,6 +114,12 @@ urlpatterns = [
         'block-plans/approve/<int:plan_id>/',
         views.approve_block_plan,
         name='approve_block_plan'
+    ),
+
+    path(
+        'block-plans/reject/<int:plan_id>/',
+        views.reject_block_plan,
+        name='reject_block_plan'
     ),
 
     path(

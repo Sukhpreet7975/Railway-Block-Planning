@@ -1,0 +1,85 @@
+{% extends 'operations/base.html' %}
+
+{% block title %}{{ role_label }} Dashboard | Railway Operations{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">{{ role_label }} Dashboard</h2>
+            <p class="text-muted mb-0">Requests available to your account.</p>
+        </div>
+        {% if can_submit %}
+        <a href="{% url 'maintenance_request_create' %}" class="btn btn-primary">
+            <i class="bi bi-plus-circle me-1"></i>New Maintenance Request
+        </a>
+        {% endif %}
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">My / Assigned Requests</small>
+                <h3 class="fw-bold mb-0">{{ total_requests }}</h3>
+            </div></div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Pending</small>
+                <h3 class="fw-bold mb-0">{{ pending_requests }}</h3>
+            </div></div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Planned</small>
+                <h3 class="fw-bold mb-0">{{ planned_requests }}</h3>
+            </div></div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Completed</small>
+                <h3 class="fw-bold mb-0">{{ completed_requests }}</h3>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-3">
+            <h5 class="mb-0">Maintenance Work</h5>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Request</th>
+                        <th>Section</th>
+                        <th>Work Type</th>
+                        <th>Duration</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in maintenance_requests %}
+                    <tr>
+                        <td>#{{ item.id }}</td>
+                        <td>{{ item.section.section_code }}<br><small class="text-muted">{{ item.section.from_station }} - {{ item.section.to_station }}</small></td>
+                        <td>{{ item.get_work_type_display }}</td>
+                        <td>{{ item.duration_minutes }} min</td>
+                        <td>{{ item.get_priority_display }}</td>
+                        <td>
+                            <span class="badge bg-secondary">{{ item.get_status_display }}</span>
+                            {% if role_label == 'Maintenance Supervisor' and item.status == 'PLANNED' %}
+                                <br><a class="btn btn-sm btn-outline-primary mt-2" href="{% url 'maintenance_work' item.id %}">Work progress</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="6" class="text-center text-muted py-4">No maintenance work is currently linked to your account.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

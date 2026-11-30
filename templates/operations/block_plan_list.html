@@ -179,6 +179,7 @@
                                 <th>Status</th>
                                 <th>Created At</th>
                                 <th class="text-center">Actions</th>
+                                <th>Decision Note</th>
                             </tr>
 
                         </thead>
@@ -311,7 +312,7 @@
 
                                     <div class="d-flex justify-content-center gap-2 flex-wrap">
 
-                                        {% if plan.status == 'PROPOSED' %}
+                                        {% if can_approve and plan.status == 'PROPOSED' %}
 
                                             <form
                                                 method="POST"
@@ -333,8 +334,32 @@
 
                                         {% endif %}
 
+                                        {% if can_approve and plan.status == 'PROPOSED' %}
+                                            <form
+                                                method="POST"
+                                                action="{% url 'reject_block_plan' plan.id %}"
+                                                class="d-flex gap-1 align-items-start"
+                                            >
+                                                {% csrf_token %}
+                                                <textarea
+                                                    name="reason"
+                                                    class="form-control form-control-sm"
+                                                    rows="2"
+                                                    minlength="5"
+                                                    placeholder="Rejection reason"
+                                                    required
+                                                ></textarea>
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-sm btn-outline-danger"
+                                                >
+                                                    Reject
+                                                </button>
+                                            </form>
+                                        {% endif %}
 
-                                        {% if plan.status == 'PROPOSED' or plan.status == 'APPROVED' %}
+
+                                        {% if can_approve and plan.status == 'PROPOSED' or can_approve and plan.status == 'APPROVED' %}
 
                                             <form
                                                 method="POST"
@@ -364,7 +389,7 @@
                                                 Finished
                                             </span>
 
-                                        {% elif plan.status == 'CANCELLED' %}
+                                        {% elif plan.status == 'CANCELLED' or plan.status == 'REJECTED' %}
 
                                             <span class="text-muted small">
                                                 <i class="bi bi-dash-circle"></i>
@@ -375,6 +400,16 @@
 
                                     </div>
 
+                                </td>
+
+                                <td>
+                                    {% if plan.decision_reason %}
+                                        {{ plan.decision_reason }}
+                                    {% elif plan.decided_by %}
+                                        Reviewed by {{ plan.decided_by.username }}
+                                    {% else %}
+                                        <span class="text-muted">-</span>
+                                    {% endif %}
                                 </td>
 
                             </tr>

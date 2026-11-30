@@ -1,0 +1,148 @@
+{% extends 'operations/base.html' %}
+
+{% block title %}Maintenance Work | Railway Operations{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">Maintenance Work - Request {{ maintenance_request.id }}</h2>
+            <p class="text-muted mb-0">{{ maintenance_request.get_work_type_display }} on {{ maintenance_request.section.section_code }} ({{ maintenance_request.section.from_station }} - {{ maintenance_request.section.to_station }})</p>
+        </div>
+        <a href="{% url 'maintenance_request_list' %}" class="btn btn-outline-secondary">Back to Requests</a>
+    </div>
+
+    <div class="alert alert-warning">
+        <i class="bi bi-shield-exclamation me-2"></i>
+        This demonstration records progress only. It does not grant track access or replace railway control coordination, approved safety procedures, or formal clearance.
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Execution Status</small>
+                <h4 class="mt-1">{{ execution.get_status_display }}</h4>
+                <p class="mb-1">Assigned supervisor: {{ maintenance_request.assigned_to|default:"Not assigned" }}</p>
+                <p class="mb-0">Priority: {{ maintenance_request.get_priority_display }}</p>
+            </div></div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Approved Block</small>
+                {% if approved_plan %}
+                    <p class="fw-semibold mt-2 mb-1">{{ approved_plan.start_time|date:"d M Y, H:i" }} - {{ approved_plan.end_time|date:"H:i" }}</p>
+                    <span class="badge bg-success">Approved</span>
+                {% else %}
+                    <p class="mt-2 mb-0">No active approved block. Progress cannot be advanced.</p>
+                {% endif %}
+            </div></div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Recorded Actual Times</small>
+                <p class="mt-2 mb-1">Start: {{ execution.actual_start|date:"d M Y, H:i"|default:"Not started" }}</p>
+                <p class="mb-0">End: {{ execution.actual_end|date:"d M Y, H:i"|default:"Not completed" }}</p>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white py-3"><h5 class="mb-0">Work Progress</h5></div>
+                <div class="card-body">
+                    {% if can_update %}
+                    <form method="POST">
+                        {% csrf_token %}
+                        {% for field in progress_form %}
+                            <div class="mb-3">
+                                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {{ field }}
+                                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                            </div>
+                        {% endfor %}
+                        <button class="btn btn-primary" type="submit">Record Progress</button>
+                    </form>
+                    {% else %}
+                    <p class="mb-0 text-muted">Progress is read-only for your role or while the block is not approved. Only the assigned supervisor can advance work stages.</p>
+                    {% endif %}
+
+                    {% if can_verify %}
+                    <hr>
+                    <p>Verify the work only after checking the completion evidence and inspection document.</p>
+                    <form method="POST" action="{% url 'verify_maintenance_work' maintenance_request.id %}">
+                        {% csrf_token %}
+                        <button class="btn btn-outline-success" type="submit">Verify Inspection</button>
+                    </form>
+                    {% endif %}
+
+                    {% if can_release %}
+                    <hr>
+                    <p>Formal release completes the block and marks the maintenance request complete.</p>
+                    <form method="POST" action="{% url 'release_maintenance_block' maintenance_request.id %}" onsubmit="return confirm('Record formal block release?');">
+                        {% csrf_token %}
+                        <button class="btn btn-success" type="submit">Formally Release Block</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3"><h5 class="mb-0">Progress History</h5></div>
+                <div class="list-group list-group-flush">
+                    {% for event in event_history %}
+                    <div class="list-group-item">
+                        <div class="d-flex justify-content-between gap-2">
+                            <strong>{{ event.get_to_status_display }}</strong>
+                            <small class="text-muted">{{ event.created_at|date:"d M Y, H:i" }}</small>
+                        </div>
+                        <div class="small text-muted">By {{ event.actor|default:"System" }}{% if event.note %} - {{ event.note }}{% endif %}</div>
+                    </div>
+                    {% empty %}
+                    <div class="list-group-item text-muted">No progress history recorded.</div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            {% if can_upload_evidence and execution.status != 'RELEASED' %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white py-3"><h5 class="mb-0">Upload Work Evidence</h5></div>
+                <div class="card-body">
+                    <p class="small text-muted">JPG, PNG, or PDF; maximum 5 MB. Files are served only through an authenticated download view.</p>
+                    <form method="POST" enctype="multipart/form-data" action="{% url 'upload_maintenance_evidence' maintenance_request.id %}">
+                        {% csrf_token %}
+                        {% for field in evidence_form %}
+                            <div class="mb-3">
+                                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {{ field }}
+                                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                            </div>
+                        {% endfor %}
+                        <button class="btn btn-outline-primary" type="submit">Upload Evidence</button>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white py-3"><h5 class="mb-0">Evidence Records</h5></div>
+                <div class="list-group list-group-flush">
+                    {% for item in evidence %}
+                    <div class="list-group-item d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <strong>{{ item.get_evidence_type_display }}</strong>
+                            <div class="small text-muted">{{ item.caption|default:item.file.name }} · {{ item.created_at|date:"d M Y, H:i" }}</div>
+                        </div>
+                        <a class="btn btn-sm btn-outline-secondary" href="{% url 'download_maintenance_evidence' item.id %}">Download</a>
+                    </div>
+                    {% empty %}
+                    <div class="list-group-item text-muted">No evidence uploaded.</div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,4 +1,4 @@
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 
 from django.utils import timezone
 
@@ -8,6 +8,9 @@ from operations.models import (
     MaintenanceRequest,
     BlockPlan,
 )
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
 
 
 def merge_intervals(intervals):
@@ -40,23 +43,42 @@ def merge_intervals(intervals):
     return merged
 
 
-def get_dashboard_analytics(planning_date):
+def get_report_period_bounds(planning_date, period):
+    if period == 'weekly':
+        start_date = planning_date - timedelta(days=planning_date.weekday())
+        end_date = start_date + timedelta(days=7)
+    elif period == 'monthly':
+        start_date = planning_date.replace(day=1)
+        if start_date.month == 12:
+            end_date = date(start_date.year + 1, 1, 1)
+        else:
+            end_date = date(start_date.year, start_date.month + 1, 1)
+    elif period == 'daily':
+        start_date = planning_date
+        end_date = start_date + timedelta(days=1)
+    else:
+        raise ValueError('Report period must be daily, weekly, or monthly.')
+
+    return (
+        timezone.make_aware(datetime.combine(start_date, time.min)),
+        timezone.make_aware(datetime.combine(end_date, time.min)),
+    )
+
+
+def get_dashboard_analytics(planning_date, period='daily'):
     """
     Calculate dashboard statistics for the selected planning date.
 
-    Planning window: 07:00 AM to 10:00 PM.
+    The availability window covers the selected daily, weekly, or monthly
+    period in the current Django timezone.
 
     Proposed and approved block plans count as blocked time.
     Cancelled and completed plans are excluded.
     """
 
-    # Create the daily planning window.
-    window_start = timezone.make_aware(
-        datetime.combine(planning_date, time(7, 0))
-    )
-
-    window_end = timezone.make_aware(
-        datetime.combine(planning_date, time(22, 0))
+    window_start, window_end = get_report_period_bounds(
+        planning_date,
+        period,
     )
 
     total_window_minutes = int(
@@ -171,13 +193,48 @@ def get_dashboard_analytics(planning_date):
         end_time__gt=window_start
     ).count()
 
+    active_now = timezone.now()
+    scheduled_blocks = BlockPlan.objects.filter(
+        status__in=['PROPOSED', 'APPROVED'],
+    ).count()
+    active_blocks = BlockPlan.objects.filter(
+        status='APPROVED',
+        start_time__lte=active_now,
+        end_time__gt=active_now,
+    ).count()
+
     # Prepare dashboard context.
     context = {
 
         # General statistics.
+        'planning_date': planning_date,
+        'planning_period': period,
+        'period_start': window_start.date(),
+        'period_end': (window_end - timedelta(days=1)).date(),
+        'period_window_start': window_start,
+        'period_window_end': window_end,
+
         'total_sections': total_sections,
 
         'total_trains': Train.objects.count(),
+
+        'total_registered_users': User.objects.count(),
+
+        'total_railway_staff': User.objects.filter(
+            groups__name__in=[
+                'Operations Controller',
+                'Planner',
+                'Maintenance Engineer',
+                'Maintenance Supervisor',
+            ],
+            is_active=True,
+        ).distinct().count(),
+
+        'total_maintenance_requests': MaintenanceRequest.objects.count(),
+
+        'approved_requests': MaintenanceRequest.objects.filter(
+            block_plan__status='APPROVED',
+        ).distinct().count(),
 
         'pending_requests': MaintenanceRequest.objects.filter(
             status='PENDING'
@@ -187,6 +244,14 @@ def get_dashboard_analytics(planning_date):
         'proposed_plans': proposed_plans,
 
         'approved_plans': approved_plans,
+
+        'scheduled_blocks': scheduled_blocks,
+
+        'active_blocks': active_blocks,
+
+        'cancelled_blocks': BlockPlan.objects.filter(
+            status='CANCELLED'
+        ).count(),
 
         # Completed requests across all dates.
         'completed_requests': MaintenanceRequest.objects.filter(

@@ -1,9 +1,13 @@
 
+from datetime import time, timedelta
+
 from ortools.sat.python import cp_model
 
-from operations.models import MaintenanceRequest
+from operations.models import MaintenanceRequest, TrainSchedule
 from operations.services.block_planner import (
-    generate_block_recommendations
+    generate_block_recommendations,
+    get_live_planning_context,
+    make_aware_datetime,
 )
 
 
@@ -70,7 +74,8 @@ def optimize_multiple_requests(planning_date):
 
         result = generate_block_recommendations(
             maintenance_request,
-            planning_date
+            planning_date,
+            include_live_status=False,
         )
 
         raw_candidates = result.get('recommendations', [])
@@ -187,20 +192,7 @@ def optimize_multiple_requests(planning_date):
             40000
         )
 
-        # Calculate difference from the preferred start time.
-        if maintenance_request.preferred_start:
-
-            difference = abs(
-                int(
-                    (
-                        candidate['start_time']
-                        - maintenance_request.preferred_start
-                    ).total_seconds() // 60
-                )
-            )
-
-        else:
-            difference = 0
+        difference = int(candidate.get('difference_minutes', 0))
 
         # Higher priority and closer preferred time get better scores.
         score = priority_score - difference
@@ -264,9 +256,29 @@ def optimize_multiple_requests(planning_date):
             for data in request_candidates.values()
         ]
 
+    section_ids = {
+        data['request'].section_id
+        for data in request_candidates.values()
+    }
+    if section_ids:
+        window_start = make_aware_datetime(planning_date, time(0, 0))
+        window_end = make_aware_datetime(
+            planning_date + timedelta(days=1),
+            time(0, 0),
+        )
+        schedules = TrainSchedule.objects.filter(
+            section_id__in=section_ids,
+            start_time__lt=window_end,
+            end_time__gt=window_start,
+        ).select_related('train').order_by('start_time')
+        live_context = get_live_planning_context(None, schedules)
+    else:
+        live_context = {'trains': [], 'warnings': []}
+
     # STEP 8: Return results to the Django view.
     return {
         'scheduled': scheduled,
         'unscheduled': unscheduled,
-        'solver_status': solver.StatusName(status)
+        'solver_status': solver.StatusName(status),
+        'live_context': live_context,
     }

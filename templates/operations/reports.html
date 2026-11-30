@@ -28,6 +28,16 @@
 
     </div>
 
+    <form method="get" class="mb-4 d-flex align-items-center gap-2">
+        <label for="report-period" class="form-label mb-0">Report period</label>
+        <select id="report-period" name="period" class="form-select w-auto">
+            <option value="daily" {% if planning_period == 'daily' %}selected{% endif %}>Daily</option>
+            <option value="weekly" {% if planning_period == 'weekly' %}selected{% endif %}>Weekly</option>
+            <option value="monthly" {% if planning_period == 'monthly' %}selected{% endif %}>Monthly</option>
+        </select>
+        <button type="submit" class="btn btn-outline-primary">Apply</button>
+    </form>
+
 
     <!-- Summary Cards -->
     <div class="row g-3 mb-4">
@@ -200,7 +210,7 @@
 
                 <h6 class="mb-0">
                     <i class="bi bi-calendar-event text-primary"></i>
-                    {{ planning_date|date:"d M Y" }}
+                    {{ period_start|date:"d M Y" }} - {{ period_end|date:"d M Y" }}
                 </h6>
 
             </div>

@@ -73,6 +73,57 @@
 
     </div>
 
+    {% if live_context.warnings %}
+    <div class="alert alert-warning" role="alert">
+        <strong>Live train data requires review:</strong>
+        <ul class="mb-0 mt-2">
+            {% for warning in live_context.warnings %}
+            <li>{{ warning }}</li>
+            {% endfor %}
+        </ul>
+        Live status is supplementary and does not change timetable occupancy or confirm track clearance.
+    </div>
+    {% endif %}
+
+    {% if live_context.trains %}
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-white py-3">
+            <h5 class="mb-0">Supplementary Live Train Status</h5>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Train</th>
+                        <th>Previous</th>
+                        <th>Current</th>
+                        <th>Next</th>
+                        <th>Status / Data freshness</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for train in live_context.trains %}
+                    <tr>
+                        <td>{{ train.train_number }}<br><small class="text-muted">{{ train.train_name }}</small></td>
+                        {% if train.success %}
+                        <td>{{ train.previous_station }}</td>
+                        <td>{{ train.current_station }}</td>
+                        <td>{{ train.next_station }}</td>
+                        <td>{{ train.status }}<br><small class="text-muted">{{ train.freshness }}{% if train.delay_minutes %} · {{ train.delay_minutes }} min delay{% endif %}</small></td>
+                        {% else %}
+                        <td colspan="4" class="text-muted">{{ train.message }}</td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer text-muted small">
+            Live positions are advisory only; they do not prove a railway section is clear or alter scheduled occupancy.
+        </div>
+    </div>
+    {% endif %}
+
 
     <!-- Solver Status -->
     <div class="card shadow-sm border-0 mb-4">

@@ -162,12 +162,27 @@ against the current code before claiming it as completed.
                                       implementation and testing.
 
   Reports                             Presents maintenance requests,
-                                      block plans, and
-                                      availability-related information.
+                                      block plans, and availability
+                                      summaries for daily, weekly, or
+                                      monthly periods.
 
   Authentication and roles            Restricts protected pages and
                                       management actions to authorised
                                       users.
+
+  Live train information               Optionally retrieves third-party
+                                      running status, caches responses,
+                                      stores successful timestamped
+                                      snapshots, and displays delay or
+                                      freshness warnings.
+
+  Maintenance execution                Tracks safety-stage progress,
+                                      evidence, inspection, verification,
+                                      and authorised block release.
+
+  Audit and notifications              Records workflow actions and
+                                      provides recipient-scoped in-app
+                                      notifications.
   -----------------------------------------------------------------------
 
 ### Maintenance work categories
@@ -197,7 +212,7 @@ The single-request scheduling process uses time intervals:
 
 1.  The planner selects a maintenance request and planning date.
 2.  The system defines a planning window (the example implementation
-    uses 07:00--22:00).
+    uses a 24-hour window from midnight to midnight the following day).
 3.  Train schedules overlapping that window are retrieved for the
     selected section.
 4.  Train movements and applicable existing proposed or approved block
@@ -221,12 +236,13 @@ Suppose a section has these illustrative train-occupied intervals:
   09:00--09:40        Occupied
   11:00--12:00        Occupied
 
-For a planning window of 07:00--22:00, the free windows are:
+For a planning window from 00:00 to 00:00 the following day, the free
+windows are:
 
--   07:00--08:00
+-   00:00--08:00
 -   08:45--09:00
 -   09:40--11:00
--   12:00--22:00
+-   12:00--00:00 the following day
 
 A 60-minute maintenance task cannot fit into the 15-minute gap, but may
 fit into the other sufficiently long gaps. Actual recommendations depend
@@ -237,13 +253,19 @@ on the data and rules in the running application.
   -----------------------------------------------------------------------
   Role                                Intended permissions
   ----------------------------------- -----------------------------------
-  Administrator                       Manage railway sections, trains,
-                                      schedules, and maintenance records;
-                                      review and manage plans.
+  Admin                               Manage user roles, railway data,
+                                      review plans, verify work, and
+                                      release completed blocks.
 
-  Planner                             View planning data, submit
-                                      maintenance requests, and use
-                                      permitted planning features.
+  Operations Controller               Review requests and schedules,
+                                      propose plans, and verify
+                                      maintenance completion.
+
+  Maintenance Engineer                Submit maintenance requests and
+                                      view requests submitted by them.
+
+  Maintenance Supervisor              View assigned work and record
+                                      sequential maintenance progress.
 
   Visitor                             Access only pages intentionally
                                       made public.
@@ -280,8 +302,8 @@ permissions.
   Chart.js                            Dashboard visualisations, where
                                       configured
 
-  Google OR-Tools                     Optional/future constraint-based
-                                      multi-request optimisation
+  Google OR-Tools                     Constraint-based multi-request
+                                      optimisation
 
   Visual Studio Code                  Development environment
 
@@ -365,6 +387,18 @@ Connects a train to a railway section and stores its scheduled interval:
 -   `start_time`
 -   `end_time`
 -   `direction`
+
+### LiveTrainSnapshot
+
+Stores timestamped responses from the optional live train status service.
+Snapshots are separate from `TrainSchedule` and are supplementary only:
+
+-   `train_number`
+-   `train_name`
+-   `status`
+-   `is_stale`
+-   `raw_data`
+-   `fetched_at`
 
 ### MaintenanceRequest
 
@@ -528,16 +562,29 @@ urlpatterns = [
 
 ### Configure application roles
 
-If the application uses the `Admin` and `Planner` groups:
+The role groups `Admin`, `Operations Controller`, `Maintenance Engineer`,
+and `Maintenance Supervisor` are seeded by the operations migrations.
+Use the application's user-management page to assign roles. Django Admin
+site access is separate and requires the user's Django staff permission.
 
-1.  Log in to Django Admin using a superuser.
-2.  Open **Authentication and Authorization → Groups**.
-3.  Create groups named `Admin` and `Planner`.
-4.  Add the appropriate users to each group.
-5.  Enable staff access separately for users who need the Django Admin
-    site.
+### Optional Railway Engine status lookup
 
-Group names must match those checked by the application's decorators.
+The live-status integration is supplementary and uses the third-party
+Railway Engine API only when `RAILWAY_API_KEY` is configured in the
+environment. Do not commit the key. Successful responses are cached for
+900 seconds by default and stored as timestamped live snapshots, separate
+from timetable schedules. The planner checks at most five unique trains
+per view by default; configure `LIVE_TRAIN_CACHE_TIMEOUT` or
+`LIVE_TRAIN_PLANNER_LIMIT` through environment variables if needed.
+Without an API key the rest of the application continues to work, and
+live status remains unavailable.
+
+### Email and evidence storage
+
+Development email defaults to Django's console backend. Configure Django's
+`EMAIL_BACKEND` and related email environment variables before using a
+real mail service. Maintenance evidence is stored under private media
+storage and served through permission-checked application views.
 
 ## Running the Application
 
@@ -742,45 +789,38 @@ Before publishing, mark each item as **Completed**, **In Progress**, or
 -   Availability metrics require a clearly defined numerator,
     denominator, time period, and treatment of planned versus unplanned
     downtime.
--   Multi-request optimisation and resource constraints must be
-    implemented and tested before being claimed as working capabilities.
+-   The multi-request optimiser handles timetable intervals, section
+    conflicts, priority, and preferred timing, but does not model crew,
+    equipment, possessions, or other real-world operational constraints.
+-   Live status depends on the availability and freshness of a
+    third-party API and is limited to protect its request allowance.
 
 ## Future Enhancements
 
-1.  **Constraint-based multi-request optimisation:** Use Google OR-Tools
-    to schedule several requests while considering priorities,
-    durations, resources, and time constraints.
-2.  **Additional operational constraints:** Model safety buffers, crew
-    availability, equipment availability, and section-specific
-    restrictions.
-3.  **Availability analytics:** Calculate availability over configurable
-    periods and distinguish planned maintenance from unexpected
-    downtime.
-4.  **Interactive timeline:** Visualise train movements, occupied
-    intervals, and proposed maintenance windows.
-5.  **Audit trail:** Record who created, modified, approved, or
-    cancelled each plan and when.
-6.  **Notifications:** Notify planners and administrators when requests
-    or plans change status.
-7.  **Data import and export:** Support controlled CSV or Excel
-    import/export for demonstration datasets and reports.
-8.  **Automated tests:** Add unit tests for interval merging,
-    free-window generation, conflict checks, permissions, and
-    optimisation.
-9.  **Production deployment:** Use a production database, secure
-    hosting, HTTPS, monitoring, and backups.
-10. **Authorised data integration:** Consider external railway data
-    sources only after formal access, validation, and safety review.
+1.  **Additional operational constraints:** Model authorised safety
+    buffers, possessions, crew and equipment availability, and
+    section-specific restrictions.
+2.  **Official operational integration:** Consider railway-authorised
+    data and control-system integration only after formal access,
+    validation, and safety review.
+3.  **Reporting exports:** Add controlled CSV or Excel export for
+    demonstration datasets and reports.
+4.  **Production deployment:** Use a production database, secure
+    hosting, HTTPS, monitoring, backups, and a complete security review.
 
 ## Disclaimer
 
 This software is an **academic demonstration prototype** developed for
-educational and research purposes.
+educational and research purposes. The optional Railway Engine API is a
+third-party data source and is not an Indian Railways operational system.
 
-It uses illustrative data and simplified scheduling assumptions. It is
-not connected to Indian Railways' live operational systems and must not
-be used to issue, approve, or execute real railway maintenance blocks or
-make safety-critical decisions.
+It uses illustrative schedules and simplified planning assumptions.
+Live train status is separate from timetable data and must not be used to
+infer that a railway section is clear. A timetable gap is only a
+candidate planning window, not a confirmed safe maintenance window. This
+application is not connected to Indian Railways' control systems and must
+not be used to issue, approve, or execute real railway maintenance
+blocks or make safety-critical decisions.
 
 All real railway maintenance and block decisions must follow applicable
 railway rules, approved procedures, and the authority of qualified

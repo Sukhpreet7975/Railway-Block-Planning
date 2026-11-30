@@ -1,24 +1,49 @@
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.db.models.deletion import ProtectedError
-from django.http import Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-
-from .decorators import admin_required, planner_or_admin_required
+from .services.railway_engine import get_live_train_status
+from .decorators import (
+    admin_required,
+    is_admin,
+    is_controller,
+    is_engineer,
+    is_supervisor,
+    maintenance_staff_required,
+    planner_or_admin_required,
+)
 from .forms import (
     MaintenanceRequestForm,
+    MaintenanceRequestAdminForm,
+    MaintenanceEvidenceForm,
+    MaintenanceProgressForm,
+    RejectBlockPlanForm,
+    STAFF_ROLE_CHOICES,
     RailwaySectionForm,
+    StaffUserCreateForm,
+    StaffUserUpdateForm,
+    SelectedUserPasswordResetForm,
     TrainForm,
     TrainScheduleForm,
 )
 from .models import (
+    AuditLog,
     BlockPlan,
+    MaintenanceEvidence,
+    MaintenanceExecution,
     MaintenanceRequest,
+    MaintenanceProgressEvent,
+    Notification,
     RailwaySection,
     Train,
     TrainSchedule,
@@ -26,11 +51,535 @@ from .models import (
 from .services.analytics import get_dashboard_analytics
 from .services.block_planner import generate_block_recommendations
 from .services.multi_request_optimizer import optimize_multiple_requests
+from .services.maintenance_workflow import (
+    SUPERVISOR_TRANSITIONS,
+    transition_execution,
+)
+from .services.activity import (
+    notify_users,
+    notify_request_participants,
+    notify_roles,
+    record_audit,
+)
+
+User = get_user_model()
+
+
+def can_access_maintenance_request(user, maintenance_request):
+    return (
+        is_admin(user)
+        or is_controller(user)
+        or (
+            is_engineer(user)
+            and maintenance_request.submitted_by_id == user.id
+        )
+        or (
+            is_supervisor(user)
+            and maintenance_request.assigned_to_id == user.id
+        )
+    )
 
 
 # ============================================================
 # Helper functions
 # ============================================================
+@maintenance_staff_required
+def live_train_status(request):
+    result = None
+    train_number = ""
+
+    if request.method == "GET":
+        train_number = request.GET.get("train_number", "").strip()
+
+        if train_number:
+            if not train_number.isdigit() or len(train_number) != 5:
+                result = {
+                    "success": False,
+                    "message": "Please enter a valid 5-digit train number."
+                }
+            else:
+                result = get_live_train_status(train_number)
+
+    return render(
+        request,
+        "operations/live_train_status.html",
+        {
+            "result": result,
+            "train_number": train_number,
+        }
+    )
+
+
+@maintenance_staff_required
+def notification_list(request):
+    notifications = Notification.objects.filter(
+        recipient=request.user,
+    )
+    return render(
+        request,
+        'operations/notification_list.html',
+        {'notifications': notifications},
+    )
+
+
+@maintenance_staff_required
+@require_POST
+def mark_notification_read(request, notification_id):
+    notification = get_object_or_404(
+        Notification,
+        id=notification_id,
+        recipient=request.user,
+    )
+    if notification.read_at is None:
+        notification.read_at = timezone.now()
+        notification.save(update_fields=['read_at'])
+    return redirect('notification_list')
+
+
+@admin_required
+def audit_log_list(request):
+    audit_entries = AuditLog.objects.select_related('actor').all()[:500]
+    return render(
+        request,
+        'operations/audit_log_list.html',
+        {'audit_entries': audit_entries},
+    )
+
+
+@admin_required
+def user_management_list(request):
+    users = User.objects.prefetch_related('groups').order_by('username')
+    search = request.GET.get('q', '').strip()
+    selected_role = request.GET.get('role', '').strip()
+
+    if search:
+        users = users.filter(
+            Q(username__icontains=search)
+            | Q(first_name__icontains=search)
+            | Q(last_name__icontains=search)
+            | Q(email__icontains=search)
+        )
+    if selected_role in dict(STAFF_ROLE_CHOICES):
+        users = users.filter(groups__name=selected_role).distinct()
+
+    return render(
+        request,
+        'operations/user_management_list.html',
+        {
+            'managed_users': users,
+            'search': search,
+            'selected_role': selected_role,
+            'role_choices': STAFF_ROLE_CHOICES,
+        },
+    )
+
+
+@admin_required
+def user_management_create(request):
+    form = StaffUserCreateForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        managed_user = form.save()
+        record_audit(
+            request.user,
+            'user_created',
+            managed_user,
+            {'role': form.cleaned_data['role']},
+        )
+        messages.success(request, 'User account created successfully.')
+        return redirect('user_management_list')
+
+    return render(
+        request,
+        'operations/user_management_form.html',
+        {'form': form, 'page_title': 'Create User Account'},
+    )
+
+
+@admin_required
+def user_management_update(request, user_id):
+    managed_user = get_object_or_404(User, id=user_id)
+    form = StaffUserUpdateForm(
+        request.POST or None,
+        instance=managed_user,
+    )
+    if request.method == 'POST' and form.is_valid():
+        managed_user = form.save()
+        record_audit(
+            request.user,
+            'user_updated',
+            managed_user,
+            {
+                'role': form.cleaned_data['role'],
+                'is_active': managed_user.is_active,
+            },
+        )
+        notify_users(
+            [managed_user],
+            'Your Railway Block Planning account permissions were updated.',
+            reverse('dashboard'),
+        )
+        messages.success(request, 'User account updated successfully.')
+        return redirect('user_management_list')
+
+    return render(
+        request,
+        'operations/user_management_form.html',
+        {
+            'form': form,
+            'page_title': f'Edit User: {managed_user.username}',
+            'managed_user': managed_user,
+        },
+    )
+
+
+@admin_required
+@require_POST
+def send_user_password_reset(request, user_id):
+    managed_user = get_object_or_404(User, id=user_id)
+    if not managed_user.is_active or not managed_user.email:
+        messages.error(
+            request,
+            'Password reset requires an active account with an email address.',
+        )
+        return redirect('user_management_list')
+
+    reset_form = SelectedUserPasswordResetForm(
+        managed_user,
+        {'email': managed_user.email},
+    )
+    if not reset_form.is_valid():
+        messages.error(request, 'A password reset email could not be prepared.')
+        return redirect('user_management_list')
+
+    reset_form.save(
+        request=request,
+        use_https=request.is_secure(),
+        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+        email_template_name='registration/admin_password_reset_email.html',
+        subject_template_name='registration/admin_password_reset_subject.txt',
+    )
+    record_audit(
+        request.user,
+        'password_reset_link_sent',
+        managed_user,
+        {'email': managed_user.email},
+    )
+    messages.success(
+        request,
+        f'A password reset link was sent to {managed_user.email}.',
+    )
+    return redirect('user_management_list')
+
+@maintenance_staff_required
+def maintenance_work(request, request_id):
+    maintenance_request = get_object_or_404(
+        MaintenanceRequest.objects.select_related(
+            'section',
+            'assigned_to',
+            'submitted_by',
+        ),
+        id=request_id,
+    )
+    if not can_access_maintenance_request(request.user, maintenance_request):
+        messages.error(request, 'You cannot access this maintenance work.')
+        return redirect('dashboard')
+
+    execution = (
+        MaintenanceExecution.objects.select_related(
+            'updated_by',
+            'inspected_by',
+            'released_by',
+        )
+        .prefetch_related('events__actor', 'evidence__uploaded_by')
+        .filter(maintenance_request=maintenance_request)
+        .first()
+    )
+    if execution is None:
+        messages.info(request, 'Work tracking begins after a block plan is approved.')
+        return redirect('block_plan_list')
+
+    approved_plan = BlockPlan.objects.filter(
+        maintenance_request=maintenance_request,
+        status='APPROVED',
+    ).order_by('start_time').first()
+    can_update = (
+        is_supervisor(request.user)
+        and maintenance_request.assigned_to_id == request.user.id
+        and approved_plan is not None
+        and execution.status in SUPERVISOR_TRANSITIONS
+    )
+    can_upload_evidence = (
+        is_admin(request.user)
+        or is_controller(request.user)
+        or (
+            is_engineer(request.user)
+            and maintenance_request.submitted_by_id == request.user.id
+        )
+        or (
+            is_supervisor(request.user)
+            and maintenance_request.assigned_to_id == request.user.id
+        )
+    )
+
+    if request.method == 'POST':
+        if not can_update:
+            messages.error(
+                request,
+                'Only the assigned supervisor can update this work at its current stage.',
+            )
+            return redirect('maintenance_work', request_id=request_id)
+
+        next_status = SUPERVISOR_TRANSITIONS.get(execution.status)
+        form = MaintenanceProgressForm(
+            request.POST,
+            allowed_statuses=[next_status] if next_status else [],
+        )
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    locked_execution = get_object_or_404(
+                        MaintenanceExecution.objects.select_for_update(),
+                        id=execution.id,
+                    )
+                    transition_execution(
+                        locked_execution,
+                        form.cleaned_data['to_status'],
+                        request.user,
+                        form.cleaned_data['note'],
+                    )
+            except ValidationError as error:
+                messages.error(request, error.messages[0])
+            else:
+                messages.success(request, 'Maintenance progress was recorded.')
+                return redirect('maintenance_work', request_id=request_id)
+    else:
+        next_status = SUPERVISOR_TRANSITIONS.get(execution.status)
+        form = MaintenanceProgressForm(
+            allowed_statuses=[next_status] if next_status else [],
+        )
+
+    can_verify = (
+        (is_admin(request.user) or is_controller(request.user))
+        and execution.status == 'INSPECTION_PENDING'
+    )
+    can_release = is_admin(request.user) and execution.status == 'VERIFIED'
+
+    return render(
+        request,
+        'operations/maintenance_work.html',
+        {
+            'maintenance_request': maintenance_request,
+            'execution': execution,
+            'approved_plan': approved_plan,
+            'progress_form': form,
+            'event_history': execution.events.select_related('actor').all(),
+            'evidence': execution.evidence.select_related('uploaded_by').all(),
+            'evidence_form': MaintenanceEvidenceForm(),
+            'can_update': can_update,
+            'can_upload_evidence': can_upload_evidence,
+            'can_verify': can_verify,
+            'can_release': can_release,
+        },
+    )
+
+
+@maintenance_staff_required
+@require_POST
+def upload_maintenance_evidence(request, request_id):
+    maintenance_request = get_object_or_404(
+        MaintenanceRequest.objects.select_related('assigned_to', 'submitted_by'),
+        id=request_id,
+    )
+    if not can_access_maintenance_request(request.user, maintenance_request):
+        messages.error(request, 'You cannot upload evidence for this request.')
+        return redirect('dashboard')
+
+    execution = get_object_or_404(
+        MaintenanceExecution,
+        maintenance_request=maintenance_request,
+    )
+    if execution.status == 'RELEASED':
+        messages.error(request, 'Evidence cannot be changed after formal release.')
+        return redirect('maintenance_work', request_id=request_id)
+
+    form = MaintenanceEvidenceForm(request.POST, request.FILES)
+    if form.is_valid():
+        evidence = form.save(commit=False)
+        evidence.execution = execution
+        evidence.uploaded_by = request.user
+        evidence.save()
+        record_audit(
+            request.user,
+            'maintenance_evidence_uploaded',
+            evidence,
+            {'evidence_type': evidence.evidence_type},
+        )
+        notify_roles(
+            ('Operations Controller', 'Planner', 'Admin'),
+            f'Evidence was uploaded for maintenance request {request_id}.',
+            reverse('maintenance_work', args=[request_id]),
+            exclude_user=request.user,
+        )
+        messages.success(request, 'Maintenance evidence uploaded.')
+    else:
+        messages.error(request, 'Upload rejected. Check file type and size.')
+    return redirect('maintenance_work', request_id=request_id)
+
+
+@planner_or_admin_required
+@require_POST
+def verify_maintenance_work(request, request_id):
+    with transaction.atomic():
+        execution = get_object_or_404(
+            MaintenanceExecution.objects.select_for_update().select_related(
+                'maintenance_request'
+            ),
+            maintenance_request_id=request_id,
+        )
+        if execution.status != 'INSPECTION_PENDING':
+            messages.error(
+                request,
+                'Only work awaiting inspection can be verified.',
+            )
+            return redirect('maintenance_work', request_id=request_id)
+
+        has_completion_evidence = execution.evidence.filter(
+            evidence_type__in=['AFTER', 'COMPLETION'],
+        ).exists()
+        has_inspection_evidence = execution.evidence.filter(
+            evidence_type='INSPECTION',
+        ).exists()
+        if not has_completion_evidence or not has_inspection_evidence:
+            messages.error(
+                request,
+                'Upload after-work/completion evidence and an inspection document before verification.',
+            )
+            return redirect('maintenance_work', request_id=request_id)
+
+        previous_status = execution.status
+        execution.status = 'VERIFIED'
+        execution.inspected_by = request.user
+        execution.inspected_at = timezone.now()
+        execution.updated_by = request.user
+        execution.save(
+            update_fields=[
+                'status',
+                'inspected_by',
+                'inspected_at',
+                'updated_by',
+                'updated_at',
+            ]
+        )
+        MaintenanceProgressEvent.objects.create(
+            execution=execution,
+            from_status=previous_status,
+            to_status='VERIFIED',
+            actor=request.user,
+            note='Inspection and evidence verified.',
+        )
+        record_audit(
+            request.user,
+            'maintenance_work_verified',
+            execution,
+        )
+        notify_request_participants(
+            execution.maintenance_request,
+            f'Maintenance request {request_id} passed inspection.',
+            reverse('maintenance_work', args=[request_id]),
+            exclude_user=request.user,
+        )
+    messages.success(request, 'Maintenance work has been verified.')
+    return redirect('maintenance_work', request_id=request_id)
+
+
+@admin_required
+@require_POST
+def release_maintenance_block(request, request_id):
+    with transaction.atomic():
+        execution = get_object_or_404(
+            MaintenanceExecution.objects.select_for_update().select_related(
+                'maintenance_request'
+            ),
+            maintenance_request_id=request_id,
+        )
+        if execution.status != 'VERIFIED':
+            messages.error(
+                request,
+                'Only verified maintenance work can be formally released.',
+            )
+            return redirect('maintenance_work', request_id=request_id)
+
+        approved_plan = get_object_or_404(
+            BlockPlan.objects.select_for_update(),
+            maintenance_request=execution.maintenance_request,
+            status='APPROVED',
+        )
+        previous_status = execution.status
+        now = timezone.now()
+        execution.status = 'RELEASED'
+        execution.released_by = request.user
+        execution.released_at = now
+        execution.updated_by = request.user
+        execution.save(
+            update_fields=[
+                'status',
+                'released_by',
+                'released_at',
+                'updated_by',
+                'updated_at',
+            ]
+        )
+        MaintenanceProgressEvent.objects.create(
+            execution=execution,
+            from_status=previous_status,
+            to_status='RELEASED',
+            actor=request.user,
+            note='Formal block release recorded by an administrator.',
+        )
+        approved_plan.status = 'COMPLETED'
+        approved_plan.save(update_fields=['status'])
+        maintenance_request = execution.maintenance_request
+        maintenance_request.status = 'COMPLETED'
+        maintenance_request.save(update_fields=['status'])
+        record_audit(
+            request.user,
+            'maintenance_block_released',
+            execution,
+        )
+        notify_request_participants(
+            maintenance_request,
+            f'Maintenance request {request_id} was formally released and completed.',
+            reverse('maintenance_work', args=[request_id]),
+            exclude_user=request.user,
+        )
+
+    messages.success(
+        request,
+        'Block formally released; the maintenance request is completed.',
+    )
+    return redirect('maintenance_work', request_id=request_id)
+
+
+@maintenance_staff_required
+def download_maintenance_evidence(request, evidence_id):
+    evidence = get_object_or_404(
+        MaintenanceEvidence.objects.select_related(
+            'execution__maintenance_request__submitted_by',
+            'execution__maintenance_request__assigned_to',
+        ),
+        id=evidence_id,
+    )
+    maintenance_request = evidence.execution.maintenance_request
+    if not can_access_maintenance_request(request.user, maintenance_request):
+        messages.error(request, 'You cannot access this evidence.')
+        return redirect('dashboard')
+
+    return FileResponse(
+        evidence.file.open('rb'),
+        as_attachment=True,
+        filename=evidence.file.name.rsplit('/', 1)[-1],
+    )
+
 
 def get_candidate_times(candidate):
     """Support both recommendation key formats used by earlier versions."""
@@ -84,11 +633,93 @@ def candidate_has_conflict(maintenance_request, start_time, end_time):
 # 1. HOME PAGE / DASHBOARD
 # ============================================================
 
-@planner_or_admin_required
+@maintenance_staff_required
 def home(request):
     """Display the main dashboard with live database analytics."""
 
     planning_date = timezone.localdate()
+
+    if is_controller(request.user) and not is_admin(request.user):
+        day_start = timezone.make_aware(
+            datetime.combine(planning_date, time.min)
+        )
+        day_end = day_start + timedelta(days=1)
+        movements = TrainSchedule.objects.filter(
+            start_time__lt=day_end,
+            end_time__gt=day_start,
+        ).select_related(
+            "train",
+            "section",
+        ).order_by("start_time")
+        block_plans = BlockPlan.objects.filter(
+            status__in=["PROPOSED", "APPROVED"],
+            start_time__lt=day_end,
+            end_time__gt=day_start,
+        ).select_related(
+            "maintenance_request",
+            "maintenance_request__section",
+        ).order_by("start_time")
+
+        return render(
+            request,
+            "operations/controller_dashboard.html",
+            {
+                "planning_date": planning_date,
+                "total_trains": Train.objects.count(),
+                "scheduled_trains": movements.values(
+                    "train_id"
+                ).distinct().count(),
+                "scheduled_movements": movements.count(),
+                "pending_requests": MaintenanceRequest.objects.filter(
+                    status="PENDING"
+                ).count(),
+                "proposed_blocks": block_plans.filter(
+                    status="PROPOSED"
+                ).count(),
+                "approved_blocks": block_plans.filter(
+                    status="APPROVED"
+                ).count(),
+                "movements": movements[:50],
+                "block_plans": block_plans,
+            },
+        )
+
+    if not (is_admin(request.user) or is_controller(request.user)):
+        if is_engineer(request.user):
+            requests = MaintenanceRequest.objects.filter(
+                submitted_by=request.user
+            )
+            role_label = "Maintenance Engineer"
+        elif is_supervisor(request.user):
+            requests = MaintenanceRequest.objects.filter(
+                assigned_to=request.user
+            )
+            role_label = "Maintenance Supervisor"
+        else:
+            requests = MaintenanceRequest.objects.none()
+            role_label = "Staff"
+
+        return render(
+            request,
+            "operations/staff_dashboard.html",
+            {
+                "role_label": role_label,
+                "can_submit": is_engineer(request.user),
+                "maintenance_requests": requests.select_related(
+                    "section"
+                ).order_by("-created_at")[:10],
+                "total_requests": requests.count(),
+                "pending_requests": requests.filter(
+                    status="PENDING"
+                ).count(),
+                "planned_requests": requests.filter(
+                    status="PLANNED"
+                ).count(),
+                "completed_requests": requests.filter(
+                    status="COMPLETED"
+                ).count(),
+            },
+        )
 
     sections = RailwaySection.objects.all().order_by("id")
 
@@ -130,7 +761,7 @@ def about(request):
 # 3. DASHBOARD PAGE
 # ============================================================
 
-@planner_or_admin_required
+@maintenance_staff_required
 def dashboard(request):
     return home(request)
 
@@ -363,25 +994,71 @@ def train_schedule_delete(request, schedule_id):
 # 7. MAINTENANCE REQUEST CRUD
 # ============================================================
 
-@planner_or_admin_required
+@maintenance_staff_required
 def maintenance_request_list(request):
     maintenance_requests = MaintenanceRequest.objects.select_related(
         "section"
     ).order_by("-created_at")
 
+    if not (is_admin(request.user) or is_controller(request.user)):
+        if is_engineer(request.user):
+            maintenance_requests = maintenance_requests.filter(
+                submitted_by=request.user
+            )
+        elif is_supervisor(request.user):
+            maintenance_requests = maintenance_requests.filter(
+                assigned_to=request.user
+            )
+        else:
+            maintenance_requests = maintenance_requests.none()
+
     return render(
         request,
         "operations/maintenance_request_list.html",
-        {"maintenance_requests": maintenance_requests},
+        {
+            "maintenance_requests": maintenance_requests,
+            "can_manage_requests": is_admin(request.user),
+            "can_submit_request": (
+                is_admin(request.user)
+                or is_controller(request.user)
+                or is_engineer(request.user)
+            ),
+        },
     )
 
 
-@planner_or_admin_required
+@maintenance_staff_required
 def maintenance_request_create(request):
+    if is_supervisor(request.user) and not (
+        is_admin(request.user)
+        or is_controller(request.user)
+        or is_engineer(request.user)
+    ):
+        messages.error(request, "Supervisors cannot submit maintenance requests.")
+        return redirect("maintenance_request_list")
+
     if request.method == "POST":
         form = MaintenanceRequestForm(request.POST)
         if form.is_valid():
-            form.save()
+            maintenance_request = form.save(commit=False)
+            maintenance_request.submitted_by = request.user
+            maintenance_request.status = "PENDING"
+            maintenance_request.save()
+            record_audit(
+                request.user,
+                'maintenance_request_submitted',
+                maintenance_request,
+                {
+                    'section': maintenance_request.section.section_code,
+                    'priority': maintenance_request.priority,
+                },
+            )
+            notify_roles(
+                ('Admin', 'Operations Controller', 'Planner'),
+                f'New maintenance request {maintenance_request.id} requires review.',
+                reverse('maintenance_request_list'),
+                exclude_user=request.user,
+            )
             messages.success(
                 request,
                 "Maintenance request submitted successfully!",
@@ -405,19 +1082,43 @@ def maintenance_request_update(request, request_id):
     )
 
     if request.method == "POST":
-        form = MaintenanceRequestForm(
+        form = MaintenanceRequestAdminForm(
             request.POST,
             instance=maintenance_request,
         )
         if form.is_valid():
-            form.save()
+            previous_assignee = maintenance_request.assigned_to
+            maintenance_request = form.save()
+            record_audit(
+                request.user,
+                'maintenance_request_updated',
+                maintenance_request,
+                {
+                    'status': maintenance_request.status,
+                    'assigned_to': (
+                        maintenance_request.assigned_to.username
+                        if maintenance_request.assigned_to
+                        else None
+                    ),
+                },
+            )
+            if (
+                maintenance_request.assigned_to
+                and maintenance_request.assigned_to_id
+                != getattr(previous_assignee, 'id', None)
+            ):
+                notify_users(
+                    [maintenance_request.assigned_to],
+                    f'Maintenance request {maintenance_request.id} was assigned to you.',
+                    reverse('maintenance_work', args=[maintenance_request.id]),
+                )
             messages.success(
                 request,
                 "Maintenance request updated successfully!",
             )
             return redirect("maintenance_request_list")
     else:
-        form = MaintenanceRequestForm(instance=maintenance_request)
+        form = MaintenanceRequestAdminForm(instance=maintenance_request)
 
     return render(
         request,
@@ -435,7 +1136,14 @@ def maintenance_request_delete(request, request_id):
 
     if request.method == "POST":
         try:
-            maintenance_request.delete()
+            with transaction.atomic():
+                record_audit(
+                    request.user,
+                    'maintenance_request_deleted',
+                    maintenance_request,
+                    {'section': maintenance_request.section.section_code},
+                )
+                maintenance_request.delete()
             messages.success(
                 request,
                 "Maintenance request deleted successfully!",
@@ -482,11 +1190,23 @@ def request_demo(request):
 # 10. SINGLE-REQUEST AI RAILWAY BLOCK PLANNER
 # ============================================================
 
-@planner_or_admin_required
+@maintenance_staff_required
 def ai_block_planner(request):
     pending_requests = MaintenanceRequest.objects.filter(
         status="PENDING"
     ).select_related("section").order_by("-created_at")
+
+    if is_engineer(request.user) and not (
+        is_admin(request.user) or is_controller(request.user)
+    ):
+        pending_requests = pending_requests.filter(
+            submitted_by=request.user
+        )
+    elif is_supervisor(request.user) and not (
+        is_admin(request.user) or is_controller(request.user)
+    ):
+        messages.error(request, "Supervisors can review assigned work, not generate plans.")
+        return redirect("dashboard")
 
     planning_date = timezone.localdate()
     date_input = request.POST.get("planning_date") if request.method == "POST" else request.GET.get("planning_date")
@@ -551,11 +1271,26 @@ def ai_block_planner(request):
                     if conflict_message:
                         messages.error(request, conflict_message)
                     else:
-                        BlockPlan.objects.create(
+                        proposed_plan = BlockPlan.objects.create(
                             maintenance_request=locked_request,
                             start_time=start_time,
                             end_time=end_time,
                             status="PROPOSED",
+                        )
+                        record_audit(
+                            request.user,
+                            'block_plan_proposed',
+                            proposed_plan,
+                            {
+                                'start_time': start_time.isoformat(),
+                                'end_time': end_time.isoformat(),
+                            },
+                        )
+                        notify_roles(
+                            ('Admin',),
+                            f'Block plan {proposed_plan.id} is awaiting approval.',
+                            reverse('block_plan_list'),
+                            exclude_user=request.user,
                         )
 
                         locked_request.status = "PLANNED"
@@ -588,33 +1323,149 @@ def ai_block_planner(request):
 # 11. SAVED BLOCK PLANS AND ADMIN WORKFLOW
 # ============================================================
 
-@planner_or_admin_required
+@maintenance_staff_required
 def block_plan_list(request):
     block_plans = BlockPlan.objects.select_related(
         "maintenance_request",
         "maintenance_request__section",
     ).order_by("-created_at")
 
+    if not (is_admin(request.user) or is_controller(request.user)):
+        if is_engineer(request.user):
+            block_plans = block_plans.filter(
+                maintenance_request__submitted_by=request.user
+            )
+        elif is_supervisor(request.user):
+            block_plans = block_plans.filter(
+                maintenance_request__assigned_to=request.user
+            )
+        else:
+            block_plans = block_plans.none()
+
     return render(
         request,
         "operations/block_plan_list.html",
-        {"block_plans": block_plans},
+        {
+            "block_plans": block_plans,
+            "can_approve": is_admin(request.user),
+            "approved_count": block_plans.filter(status="APPROVED").count(),
+            "cancelled_count": block_plans.filter(status="CANCELLED").count(),
+        },
     )
 
 
 @admin_required
 @require_POST
 def approve_block_plan(request, plan_id):
-    plan = get_object_or_404(BlockPlan, id=plan_id)
+    with transaction.atomic():
+        plan = get_object_or_404(
+            BlockPlan.objects.select_for_update(),
+            id=plan_id,
+        )
 
-    if plan.status != "PROPOSED":
-        messages.error(request, "Only proposed plans can be approved.")
-        return redirect("block_plan_list")
+        if plan.status != "PROPOSED":
+            messages.error(request, "Only proposed plans can be approved.")
+            return redirect("block_plan_list")
 
-    plan.status = "APPROVED"
-    plan.save(update_fields=["status"])
+        plan.status = "APPROVED"
+        plan.decided_by = request.user
+        plan.decided_at = timezone.now()
+        plan.decision_reason = ""
+        plan.save(
+            update_fields=[
+                "status",
+                "decided_by",
+                "decided_at",
+                "decision_reason",
+            ]
+        )
+        execution, created = MaintenanceExecution.objects.get_or_create(
+            maintenance_request=plan.maintenance_request,
+        )
+        if created:
+            MaintenanceProgressEvent.objects.create(
+                execution=execution,
+                to_status='NOT_STARTED',
+                actor=request.user,
+                note='Execution record created after plan approval.',
+            )
+        record_audit(
+            request.user,
+            'block_plan_approved',
+            plan,
+            {
+                'start_time': plan.start_time.isoformat(),
+                'end_time': plan.end_time.isoformat(),
+            },
+        )
+        notify_request_participants(
+            plan.maintenance_request,
+            f'Block plan {plan.id} was approved.',
+            reverse('block_plan_list'),
+            exclude_user=request.user,
+        )
 
     messages.success(request, "Block plan approved successfully.")
+    return redirect("block_plan_list")
+
+
+@admin_required
+@require_POST
+def reject_block_plan(request, plan_id):
+    form = RejectBlockPlanForm(request.POST)
+
+    if not form.is_valid():
+        messages.error(
+            request,
+            "Provide a rejection reason of at least five characters.",
+        )
+        return redirect("block_plan_list")
+
+    with transaction.atomic():
+        plan = get_object_or_404(
+            BlockPlan.objects.select_for_update().select_related(
+                "maintenance_request"
+            ),
+            id=plan_id,
+        )
+        if plan.status != "PROPOSED":
+            messages.error(request, "Only proposed plans can be rejected.")
+            return redirect("block_plan_list")
+
+        plan.status = "REJECTED"
+        plan.decision_reason = form.cleaned_data["reason"]
+        plan.decided_by = request.user
+        plan.decided_at = timezone.now()
+        plan.save(
+            update_fields=[
+                "status",
+                "decision_reason",
+                "decided_by",
+                "decided_at",
+            ]
+        )
+        record_audit(
+            request.user,
+            'block_plan_rejected',
+            plan,
+            {'reason': plan.decision_reason},
+        )
+
+        maintenance_request = plan.maintenance_request
+        if not BlockPlan.objects.filter(
+            maintenance_request=maintenance_request,
+            status__in=["PROPOSED", "APPROVED"],
+        ).exists():
+            maintenance_request.status = "PENDING"
+            maintenance_request.save(update_fields=["status"])
+        notify_request_participants(
+            maintenance_request,
+            f'Block plan {plan.id} was rejected: {plan.decision_reason}',
+            reverse('block_plan_list'),
+            exclude_user=request.user,
+        )
+
+    messages.success(request, "Block plan rejected and the reason recorded.")
     return redirect("block_plan_list")
 
 
@@ -635,6 +1486,7 @@ def cancel_block_plan(request, plan_id):
         plan.save(update_fields=["status"])
 
         maintenance_request = plan.maintenance_request
+        record_audit(request.user, 'block_plan_cancelled', plan)
 
         # Reopen the request only when it has no other active plan.
         another_active_plan_exists = BlockPlan.objects.filter(
@@ -645,6 +1497,12 @@ def cancel_block_plan(request, plan_id):
         if not another_active_plan_exists:
             maintenance_request.status = "PENDING"
             maintenance_request.save(update_fields=["status"])
+        notify_request_participants(
+            maintenance_request,
+            f'Block plan {plan.id} was cancelled.',
+            reverse('block_plan_list'),
+            exclude_user=request.user,
+        )
 
     messages.success(request, "Block plan cancelled successfully.")
     return redirect("block_plan_list")
@@ -674,6 +1532,7 @@ def optimize_all_requests(request):
         "scheduled": result["scheduled"],
         "unscheduled": result["unscheduled"],
         "solver_status": result["solver_status"],
+        "live_context": result["live_context"],
     }
 
     return render(
@@ -784,11 +1643,27 @@ def save_optimized_plans(request):
             candidate = item["candidate"]
             start_time, end_time = get_candidate_times(candidate)
 
-            BlockPlan.objects.create(
+            proposed_plan = BlockPlan.objects.create(
                 maintenance_request=maintenance_request,
                 start_time=start_time,
                 end_time=end_time,
                 status="PROPOSED",
+            )
+            record_audit(
+                request.user,
+                'block_plan_proposed',
+                proposed_plan,
+                {
+                    'start_time': start_time.isoformat(),
+                    'end_time': end_time.isoformat(),
+                    'source': 'multi_request_optimizer',
+                },
+            )
+            notify_roles(
+                ('Admin',),
+                f'Block plan {proposed_plan.id} is awaiting approval.',
+                reverse('block_plan_list'),
+                exclude_user=request.user,
             )
 
             maintenance_request.status = "PLANNED"
@@ -806,22 +1681,27 @@ def save_optimized_plans(request):
 
 @planner_or_admin_required
 def reports(request):
-
     planning_date = timezone.localdate()
+    period = request.GET.get('period', 'daily')
+    if period not in {'daily', 'weekly', 'monthly'}:
+        return HttpResponse("Invalid report period.", status=400)
 
-    context = get_dashboard_analytics(planning_date)
+    context = get_dashboard_analytics(planning_date, period)
 
     context.update({
-
-        'planning_date': planning_date,
-
         'block_plans': BlockPlan.objects.select_related(
             'maintenance_request',
             'maintenance_request__section'
+        ).filter(
+            start_time__lt=context['period_window_end'],
+            end_time__gt=context['period_window_start'],
         ).order_by('-created_at'),
 
         'maintenance_requests': MaintenanceRequest.objects.select_related(
             'section'
+        ).filter(
+            created_at__gte=context['period_window_start'],
+            created_at__lt=context['period_window_end'],
         ).order_by('-created_at'),
 
     })
