@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from django.test import TestCase
 from django.contrib.auth.models import Group, User
 from django.core import mail
+from django.core.management import call_command
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -539,11 +540,73 @@ class RoleWorkflowTests(TestCase):
         list_response = self.client.get(reverse('maintenance_request_list'))
 
         self.assertEqual(dashboard_response.status_code, 200)
+        self.assertContains(dashboard_response, 'YOUR RAILWAY WORKSPACE')
+        self.assertContains(dashboard_response, 'staff-metric-card')
+        self.assertContains(dashboard_response, 'staff-shortcut')
+        self.assertContains(dashboard_response, 'How this workspace works')
+        self.assertNotContains(dashboard_response, 'href="/about/"')
+        self.assertNotContains(dashboard_response, 'public-top-navbar')
         self.assertEqual(list_response.status_code, 200)
         self.assertEqual(
             list(list_response.context['maintenance_requests']),
             [own_request],
         )
+
+    def test_supervisor_dashboard_shows_assigned_work_workspace(self):
+        assigned_request = self.make_request(self.engineer, self.supervisor)
+        self.client.force_login(self.supervisor)
+
+        response = self.client.get(reverse('dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Maintenance Supervisor workspace')
+        self.assertContains(response, 'Assigned maintenance work')
+        self.assertContains(response, f'Request #{assigned_request.id}')
+        self.assertContains(response, 'Record each stage')
+        self.assertNotContains(response, 'href="/about/"')
+        self.assertNotContains(response, 'public-top-navbar')
+
+    def test_public_about_page_lists_protected_workspace_pages(self):
+        response = self.client.get(reverse('about'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'aria-label="Public navigation"')
+        self.assertContains(response, 'href="/accounts/login/"')
+        self.assertContains(response, 'href="/contact/"')
+        self.assertContains(response, 'Operations Workspace Pages')
+        self.assertContains(response, 'href="/about/"')
+        self.assertContains(response, 'Railway Operations Dashboard')
+        self.assertContains(response, 'Maintenance Engineer Dashboard')
+        self.assertContains(response, 'Page access is enforced by the server')
+
+    def test_root_is_public_landing_page_for_visitors_and_admins(self):
+        response = self.client.get(reverse('home'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'operations/public_home.html')
+        self.assertContains(response, 'Plan maintenance around railway operations')
+        self.assertContains(response, 'href="/accounts/login/"')
+        self.assertContains(response, 'href="/about/"')
+        self.assertContains(response, 'href="/contact/"')
+
+        self.client.force_login(self.admin)
+        admin_response = self.client.get(reverse('home'))
+
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertTemplateUsed(admin_response, 'operations/public_home.html')
+        self.assertContains(admin_response, 'Open Dashboard')
+        self.assertNotContains(admin_response, 'public-top-navbar')
+
+    def test_public_contact_page_shows_demo_contact_details(self):
+        response = self.client.get(reverse('contact'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Contact Us')
+        self.assertContains(response, 'railway-block-planning@example.com')
+        self.assertContains(response, 'Demo Campus, Ludhiana, Punjab')
+        self.assertContains(response, 'fictional sample data')
+        self.assertContains(response, 'href="/accounts/login/"')
+        self.assertContains(response, 'href="/about/"')
 
     def test_controller_dashboard_shows_scheduled_movements(self):
         controller = User.objects.create_user(
@@ -593,6 +656,8 @@ class RoleWorkflowTests(TestCase):
         )
 
         self.assertEqual(dashboard_response.status_code, 200)
+        self.assertNotContains(dashboard_response, 'href="/about/"')
+        self.assertNotContains(dashboard_response, 'public-top-navbar')
         self.assertEqual(
             dashboard_response.context['total_registered_users'],
             3,
@@ -1120,3 +1185,128 @@ class MaintenanceExecutionWorkflowTests(TestCase):
                 )
                 self.assertEqual(response.status_code, 302)
                 self.assertEqual(self.execution.evidence.count(), 0)
+
+
+@override_settings(
+    DEMO_LOGIN_ENABLED=True,
+    ALLOWED_HOSTS=['localhost', 'testserver'],
+)
+class DevelopmentLoginTests(TestCase):
+    def test_login_page_has_public_login_about_and_contact_navigation(self):
+        response = self.client.get(reverse('login'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'aria-label="Public navigation"')
+        self.assertContains(response, 'href="/accounts/login/"')
+        self.assertContains(response, 'href="/about/"')
+        self.assertContains(response, 'href="/contact/"')
+
+    def test_local_demo_buttons_create_and_sign_in_with_expected_roles(self):
+        response = self.client.post(
+            reverse('demo_role_login', kwargs={'role': 'admin'}),
+            HTTP_HOST='localhost',
+        )
+        self.assertRedirects(response, reverse('dashboard'))
+        admin = User.objects.get(username='Admin')
+        self.assertTrue(admin.is_superuser)
+
+        self.client.post(
+            reverse('logout'),
+            HTTP_HOST='localhost',
+        )
+        response = self.client.post(
+            reverse('demo_role_login', kwargs={'role': 'staff'}),
+            HTTP_HOST='localhost',
+        )
+        self.assertRedirects(
+            response,
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        staff = User.objects.get(username='Rahul')
+        self.assertFalse(staff.is_superuser)
+        self.assertEqual(staff.first_name, 'Rahul')
+        self.assertTrue(staff.groups.filter(name='Maintenance Engineer').exists())
+        dashboard_response = self.client.get(
+            reverse('dashboard'),
+            HTTP_HOST='localhost',
+        )
+        self.assertContains(
+            dashboard_response,
+            'Signed in as Rahul (Maintenance Engineer).',
+        )
+        self.assertContains(dashboard_response, 'data-auto-dismiss="12000"')
+
+    def test_demo_login_rejects_non_local_requests(self):
+        response = self.client.post(
+            reverse('demo_role_login', kwargs={'role': 'admin'}),
+            HTTP_HOST='localhost',
+            REMOTE_ADDR='192.0.2.10',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(username='Admin').exists())
+
+    def test_staff_signup_creates_only_an_engineer_role(self):
+        response = self.client.post(
+            reverse('staff_signup'),
+            {
+                'username': 'new-engineer',
+                'first_name': 'New',
+                'last_name': 'Engineer',
+                'email': 'engineer@example.test',
+                'password1': 'Railway-Valid-Pass-8392!',
+                'password2': 'Railway-Valid-Pass-8392!',
+            },
+            HTTP_HOST='localhost',
+        )
+        self.assertRedirects(response, reverse('dashboard'))
+        staff = User.objects.get(username='new-engineer')
+        self.assertTrue(staff.groups.filter(name='Maintenance Engineer').exists())
+        self.assertFalse(staff.is_superuser)
+        self.assertFalse(staff.groups.filter(name='Admin').exists())
+
+    def test_seed_demo_data_is_repeatable_and_creates_expected_workflows(self):
+        call_command('seed_demo_data', verbosity=0)
+        first_counts = (
+            RailwaySection.objects.count(),
+            Train.objects.count(),
+            TrainSchedule.objects.count(),
+            MaintenanceRequest.objects.count(),
+            BlockPlan.objects.count(),
+        )
+
+        proposed_plan = BlockPlan.objects.get(
+            maintenance_request__description=(
+                'DEMO SAMPLE - Request with proposed plan'
+            )
+        )
+        proposed_plan.status = 'REJECTED'
+        proposed_plan.decision_reason = 'Demonstration rejection'
+        proposed_plan.save(update_fields=['status', 'decision_reason'])
+        approved_plan = BlockPlan.objects.get(
+            maintenance_request__description=(
+                'DEMO SAMPLE - Request with approved plan'
+            )
+        )
+        approved_plan.decision_reason = ''
+        approved_plan.save(update_fields=['decision_reason'])
+
+        call_command('seed_demo_data', verbosity=0)
+        second_counts = (
+            RailwaySection.objects.count(),
+            Train.objects.count(),
+            TrainSchedule.objects.count(),
+            MaintenanceRequest.objects.count(),
+            BlockPlan.objects.count(),
+        )
+
+        self.assertEqual(first_counts, (2, 4, 7, 5, 2))
+        self.assertEqual(second_counts, first_counts)
+        proposed_plan.refresh_from_db()
+        self.assertEqual(proposed_plan.status, 'REJECTED')
+        self.assertTrue(User.objects.get(username='Admin').is_superuser)
+        self.assertTrue(
+            User.objects.get(username='Rahul')
+            .groups.filter(name='Maintenance Engineer')
+            .exists()
+        )

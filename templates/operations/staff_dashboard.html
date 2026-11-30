@@ -3,94 +3,264 @@
 {% block title %}{{ role_label }} Dashboard | Railway Operations{% endblock %}
 
 {% block content %}
-<div class="container-fluid">
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">
-        <div>
-            <h2 class="fw-bold mb-1">{{ role_label }} Dashboard</h2>
-            <p class="text-muted mb-0">Requests available to your account.</p>
+<div class="container-fluid staff-dashboard">
+    <section class="staff-welcome mb-4">
+        <div class="row align-items-center g-4">
+            <div class="col-lg">
+                <div class="staff-eyebrow">
+                    <i class="bi bi-person-workspace" aria-hidden="true"></i>
+                    YOUR RAILWAY WORKSPACE
+                </div>
+                <h1 class="staff-welcome-title">
+                    Welcome, {{ user.first_name|default:user.username }}
+                </h1>
+                <p class="staff-welcome-copy">
+                    {{ role_label }} workspace for maintenance requests, assigned work,
+                    and progress updates.
+                </p>
+                <div class="staff-welcome-meta">
+                    <span><i class="bi bi-shield-check" aria-hidden="true"></i>{{ role_label }}</span>
+                    <span><i class="bi bi-person-circle" aria-hidden="true"></i>{{ user.username }}</span>
+                </div>
+            </div>
+            <div class="col-lg-auto">
+                {% if can_submit %}
+                    <a href="{% url 'maintenance_request_create' %}" class="btn btn-light staff-primary-action">
+                        <i class="bi bi-plus-circle me-2" aria-hidden="true"></i>
+                        New Maintenance Request
+                    </a>
+                {% else %}
+                    <a href="{% url 'maintenance_request_list' %}" class="btn btn-light staff-primary-action">
+                        <i class="bi bi-clipboard2-check me-2" aria-hidden="true"></i>
+                        Open Assigned Work
+                    </a>
+                {% endif %}
+            </div>
         </div>
-        {% if can_submit %}
-        <a href="{% url 'maintenance_request_create' %}" class="btn btn-primary">
-            <i class="bi bi-plus-circle me-1"></i>New Maintenance Request
-        </a>
-        {% endif %}
-    </div>
+    </section>
 
-    <div class="row g-3 mb-4">
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm h-100"><div class="card-body">
-                <small class="text-muted">My / Assigned Requests</small>
-                <h3 class="fw-bold mb-0">{{ total_requests }}</h3>
-            </div></div>
+    <section class="mb-4" aria-labelledby="staff-summary-title">
+        <div class="staff-section-heading">
+            <div>
+                <p class="staff-section-kicker">AT A GLANCE</p>
+                <h2 id="staff-summary-title">Work summary</h2>
+            </div>
+            <span class="staff-summary-note">
+                <i class="bi bi-lock me-1" aria-hidden="true"></i>
+                Only requests linked to your account are shown
+            </span>
         </div>
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm h-100"><div class="card-body">
-                <small class="text-muted">Pending</small>
-                <h3 class="fw-bold mb-0">{{ pending_requests }}</h3>
-            </div></div>
-        </div>
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm h-100"><div class="card-body">
-                <small class="text-muted">Planned</small>
-                <h3 class="fw-bold mb-0">{{ planned_requests }}</h3>
-            </div></div>
-        </div>
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm h-100"><div class="card-body">
-                <small class="text-muted">Completed</small>
-                <h3 class="fw-bold mb-0">{{ completed_requests }}</h3>
-            </div></div>
-        </div>
-        {% if role_label == 'Maintenance Engineer' %}
-        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Approved</small><h3 class="fw-bold mb-0">{{ approved_requests }}</h3></div></div></div>
-        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Rejected</small><h3 class="fw-bold mb-0">{{ rejected_requests }}</h3></div></div></div>
-        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Scheduled Maintenance</small><h3 class="fw-bold mb-0">{{ scheduled_requests }}</h3></div></div></div>
-        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Assigned Sections</small><h3 class="fw-bold mb-0">{{ assigned_sections }}</h3></div></div></div>
-        {% endif %}
-        {% if role_label == 'Maintenance Supervisor' %}
-        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Today's Scheduled Work</small><h3 class="fw-bold mb-0">{{ today_scheduled_requests }}</h3></div></div></div>
-        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Maintenance in Progress</small><h3 class="fw-bold mb-0">{{ in_progress_requests }}</h3></div></div></div>
-        <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Assigned Sections</small><h3 class="fw-bold mb-0">{{ assigned_sections }}</h3></div></div></div>
-        {% endif %}
-    </div>
 
-    <div class="card border-0 shadow-sm">
-        <div class="card-header bg-white py-3">
-            <h5 class="mb-0">Maintenance Work</h5>
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3">
+            <div class="col">
+                <article class="staff-metric-card">
+                    <span class="staff-metric-icon metric-blue"><i class="bi bi-clipboard-data" aria-hidden="true"></i></span>
+                    <div><p>My / Assigned Requests</p><strong>{{ total_requests }}</strong><small>Work items in your queue</small></div>
+                </article>
+            </div>
+            <div class="col">
+                <article class="staff-metric-card">
+                    <span class="staff-metric-icon metric-amber"><i class="bi bi-hourglass-split" aria-hidden="true"></i></span>
+                    <div><p>Pending</p><strong>{{ pending_requests }}</strong><small>Waiting for planning</small></div>
+                </article>
+            </div>
+            <div class="col">
+                <article class="staff-metric-card">
+                    <span class="staff-metric-icon metric-green"><i class="bi bi-calendar2-check" aria-hidden="true"></i></span>
+                    <div><p>Approved / In Process</p><strong>{{ approved_requests }}</strong><small>Has an approved plan</small></div>
+                </article>
+            </div>
+            <div class="col">
+                <article class="staff-metric-card">
+                    <span class="staff-metric-icon metric-cyan"><i class="bi bi-check2-circle" aria-hidden="true"></i></span>
+                    <div><p>Completed</p><strong>{{ completed_requests }}</strong><small>Request marked complete</small></div>
+                </article>
+            </div>
         </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th>Request</th>
-                        <th>Section</th>
-                        <th>Work Type</th>
-                        <th>Duration</th>
-                        <th>Priority</th>
-                        <th>Status</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in maintenance_requests %}
-                    <tr>
-                        <td>#{{ item.id }}</td>
-                        <td>{{ item.section.section_code }}<br><small class="text-muted">{{ item.section.from_station }} - {{ item.section.to_station }}</small></td>
-                        <td>{{ item.get_work_type_display }}</td>
-                        <td>{{ item.duration_minutes }} min</td>
-                        <td>{{ item.get_priority_display }}</td>
-                        <td>
-                            <span class="badge bg-secondary">{{ item.get_status_display }}</span>
-                            {% if role_label == 'Maintenance Supervisor' and item.status == 'PLANNED' %}
-                                <br><a class="btn btn-sm btn-outline-primary mt-2" href="{% url 'maintenance_work' item.id %}">Work progress</a>
+
+        <div class="staff-detail-strip mt-3">
+            {% if role_label == 'Maintenance Engineer' %}
+                <span><i class="bi bi-x-octagon text-danger" aria-hidden="true"></i><strong>{{ rejected_requests }}</strong> rejected</span>
+                <span><i class="bi bi-calendar-week text-primary" aria-hidden="true"></i><strong>{{ scheduled_requests }}</strong> scheduled</span>
+                <span><i class="bi bi-signpost-2 text-success" aria-hidden="true"></i><strong>{{ assigned_sections }}</strong> assigned sections</span>
+            {% elif role_label == 'Maintenance Supervisor' %}
+                <span><i class="bi bi-calendar-event text-primary" aria-hidden="true"></i><strong>{{ today_scheduled_requests }}</strong> scheduled today</span>
+                <span><i class="bi bi-tools text-warning" aria-hidden="true"></i><strong>{{ in_progress_requests }}</strong> in progress</span>
+                <span><i class="bi bi-signpost-2 text-success" aria-hidden="true"></i><strong>{{ assigned_sections }}</strong> assigned sections</span>
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="mb-4" aria-labelledby="staff-shortcuts-title">
+        <div class="staff-section-heading staff-section-heading-compact">
+            <div>
+                <p class="staff-section-kicker">SHORTCUTS</p>
+                <h2 id="staff-shortcuts-title">Common actions</h2>
+            </div>
+        </div>
+        <div class="row row-cols-1 row-cols-md-3 g-3">
+            {% if can_submit %}
+                <div class="col">
+                    <a href="{% url 'maintenance_request_list' %}" class="staff-shortcut">
+                        <span class="shortcut-icon shortcut-blue"><i class="bi bi-list-task" aria-hidden="true"></i></span>
+                        <span><strong>My requests</strong><small>Review request status and planning decisions</small></span>
+                        <i class="bi bi-arrow-up-right shortcut-arrow" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="col">
+                    <a href="{% url 'ai_block_planner' %}" class="staff-shortcut">
+                        <span class="shortcut-icon shortcut-purple"><i class="bi bi-cpu" aria-hidden="true"></i></span>
+                        <span><strong>AI block planner</strong><small>Review options for pending requests</small></span>
+                        <i class="bi bi-arrow-up-right shortcut-arrow" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="col">
+                    <a href="{% url 'live_train_status' %}" class="staff-shortcut">
+                        <span class="shortcut-icon shortcut-cyan"><i class="bi bi-broadcast" aria-hidden="true"></i></span>
+                        <span><strong>Live train status</strong><small>Check optional supplementary information</small></span>
+                        <i class="bi bi-arrow-up-right shortcut-arrow" aria-hidden="true"></i>
+                    </a>
+                </div>
+            {% else %}
+                <div class="col">
+                    <a href="{% url 'maintenance_request_list' %}" class="staff-shortcut">
+                        <span class="shortcut-icon shortcut-blue"><i class="bi bi-clipboard2-check" aria-hidden="true"></i></span>
+                        <span><strong>Assigned requests</strong><small>Review work assigned to you</small></span>
+                        <i class="bi bi-arrow-up-right shortcut-arrow" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="col">
+                    <a href="{% url 'block_plan_list' %}" class="staff-shortcut">
+                        <span class="shortcut-icon shortcut-purple"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+                        <span><strong>Saved block plans</strong><small>Review proposed and approved plans</small></span>
+                        <i class="bi bi-arrow-up-right shortcut-arrow" aria-hidden="true"></i>
+                    </a>
+                </div>
+                <div class="col">
+                    <a href="{% url 'notification_list' %}" class="staff-shortcut">
+                        <span class="shortcut-icon shortcut-amber"><i class="bi bi-bell" aria-hidden="true"></i></span>
+                        <span><strong>Notifications</strong><small>See updates for your assigned work</small></span>
+                        <i class="bi bi-arrow-up-right shortcut-arrow" aria-hidden="true"></i>
+                    </a>
+                </div>
+            {% endif %}
+        </div>
+    </section>
+
+    <div class="row g-4 align-items-start">
+        <section class="col-xl-8" aria-labelledby="staff-requests-title">
+            <div class="staff-section-heading">
+                <div>
+                    <p class="staff-section-kicker">{% if can_submit %}RECENT ACTIVITY{% else %}SUPERVISOR QUEUE{% endif %}</p>
+                    <h2 id="staff-requests-title">{% if can_submit %}My maintenance requests{% else %}Assigned maintenance work{% endif %}</h2>
+                </div>
+                <a href="{% url 'maintenance_request_list' %}" class="btn btn-sm btn-outline-primary">
+                    View all <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+                </a>
+            </div>
+
+            <div class="staff-request-list">
+                {% for item in maintenance_requests %}
+                    <article class="staff-request-card">
+                        <div class="staff-request-main">
+                            <span class="staff-request-type-icon">
+                                {% if item.work_type == 'TRACK_REPAIR' or item.work_type == 'TRACK_INSPECTION' %}
+                                    <i class="bi bi-cone-striped" aria-hidden="true"></i>
+                                {% elif item.work_type == 'SIGNAL' %}
+                                    <i class="bi bi-signpost-split" aria-hidden="true"></i>
+                                {% elif item.work_type == 'ELECTRICAL' %}
+                                    <i class="bi bi-lightning-charge" aria-hidden="true"></i>
+                                {% else %}
+                                    <i class="bi bi-tools" aria-hidden="true"></i>
+                                {% endif %}
+                            </span>
+                            <div class="staff-request-copy">
+                                <div class="staff-request-title-row">
+                                    <span class="staff-request-number">Request #{{ item.id }}</span>
+                                    {% if item.status == 'PENDING' %}
+                                        <span class="badge text-bg-warning">Pending</span>
+                                    {% elif item.status == 'AWAITING_APPROVAL' %}
+                                        <span class="badge text-bg-info">Awaiting approval</span>
+                                    {% elif item.status == 'SCHEDULED' or item.status == 'MAINTENANCE_IN_PROGRESS' %}
+                                        <span class="badge text-bg-primary">{{ item.get_status_display }}</span>
+                                    {% elif item.status == 'COMPLETED' %}
+                                        <span class="badge text-bg-success">Completed</span>
+                                    {% elif item.status == 'REJECTED' or item.status == 'CANCELLED' %}
+                                        <span class="badge text-bg-secondary">{{ item.get_status_display }}</span>
+                                    {% else %}
+                                        <span class="badge text-bg-light">{{ item.get_status_display }}</span>
+                                    {% endif %}
+                                </div>
+                                <h3>{{ item.get_work_type_display }}</h3>
+                                <p class="staff-request-description">{{ item.description|truncatechars:150 }}</p>
+                                <div class="staff-request-meta">
+                                    <span><i class="bi bi-signpost-2" aria-hidden="true"></i>{{ item.section.section_code }} · {{ item.section.from_station }} → {{ item.section.to_station }}</span>
+                                    <span><i class="bi bi-clock" aria-hidden="true"></i>{{ item.duration_minutes }} min</span>
+                                    <span><i class="bi bi-flag" aria-hidden="true"></i>{{ item.get_priority_display }} priority</span>
+                                    {% if item.preferred_start %}
+                                        <span><i class="bi bi-calendar3" aria-hidden="true"></i>{{ item.preferred_start|date:"d M Y, H:i" }}</span>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="staff-request-actions">
+                            {% if can_submit and item.status == 'PENDING' %}
+                                <a href="{% url 'ai_block_planner' %}?request_id={{ item.id }}" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-cpu me-1" aria-hidden="true"></i>Review plan
+                                </a>
+                            {% elif item.status == 'SCHEDULED' or item.status == 'MAINTENANCE_IN_PROGRESS' or item.status == 'COMPLETED' %}
+                                <a href="{% url 'maintenance_work' item.id %}" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-clipboard2-pulse me-1" aria-hidden="true"></i>
+                                    {% if role_label == 'Maintenance Supervisor' %}Update progress{% else %}View work{% endif %}
+                                </a>
                             {% endif %}
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr><td colspan="6" class="text-center text-muted py-4">No maintenance work is currently linked to your account.</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+                        </div>
+                    </article>
+                {% empty %}
+                    <div class="staff-empty-state">
+                        <span class="staff-empty-icon"><i class="bi bi-inbox" aria-hidden="true"></i></span>
+                        <h3>No work is linked to your account yet</h3>
+                        {% if can_submit %}
+                            <p>Create a maintenance request to begin. Your requests and planning updates will appear here.</p>
+                            <a href="{% url 'maintenance_request_create' %}" class="btn btn-primary">
+                                <i class="bi bi-plus-circle me-2" aria-hidden="true"></i>Create request
+                            </a>
+                        {% else %}
+                            <p>Ask an administrator to assign a maintenance request and railway section to your account.</p>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <aside class="col-xl-4" aria-labelledby="staff-guide-title">
+            <div class="staff-guide-card">
+                <div class="staff-guide-heading">
+                    <span class="staff-guide-icon"><i class="bi bi-signpost-split" aria-hidden="true"></i></span>
+                    <div>
+                        <p class="staff-section-kicker">YOUR NEXT STEPS</p>
+                        <h2 id="staff-guide-title">How this workspace works</h2>
+                    </div>
+                </div>
+                {% if can_submit %}
+                    <ol class="staff-step-list">
+                        <li><span>1</span><div><strong>Submit a request</strong><p>Choose an assigned section, work type, duration, and priority.</p></div></li>
+                        <li><span>2</span><div><strong>Review planning options</strong><p>Check timetable-based options for your requested date.</p></div></li>
+                        <li><span>3</span><div><strong>Follow the decision</strong><p>Use notifications and request status to track the approval process.</p></div></li>
+                    </ol>
+                {% else %}
+                    <ol class="staff-step-list">
+                        <li><span>1</span><div><strong>Open assigned work</strong><p>Progress actions appear after an administrator approves a plan.</p></div></li>
+                        <li><span>2</span><div><strong>Record each stage</strong><p>Follow the required sequence and add evidence when needed.</p></div></li>
+                        <li><span>3</span><div><strong>Wait for verification</strong><p>An authorized controller verifies work before an administrator records release.</p></div></li>
+                    </ol>
+                {% endif %}
+                <div class="staff-safety-note">
+                    <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                    <p>Dashboard counts, timetable gaps, and live locations do not confirm track clearance or authorize maintenance.</p>
+                </div>
+            </div>
+        </aside>
     </div>
 </div>
 {% endblock %}

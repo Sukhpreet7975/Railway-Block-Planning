@@ -520,6 +520,19 @@ python manage.py runserver
 
 Open the application at http://127.0.0.1:8000/.
 
+On the local development server, the login page offers one-click demo
+Admin and Maintenance Engineer access. These buttons are available only
+when `DEBUG` and `DEMO_LOGIN_ENABLED` are enabled and the request comes
+from the local machine. The accounts are created on first use with
+random, undisclosed passwords; disable the buttons with
+`DEMO_LOGIN_ENABLED=0` or by disabling `DEBUG`. Do not enable development
+login on a shared or production server.
+
+The login page also allows staff registration. Self-registered accounts
+receive only the Maintenance Engineer role; an administrator must assign
+any elevated role. After a fresh database reset, use the local Admin demo
+button to create sections and other master data before planning maintenance.
+
 ## Configuration
 
 ### Django settings

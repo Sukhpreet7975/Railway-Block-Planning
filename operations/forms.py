@@ -390,6 +390,41 @@ class StaffUserCreateForm(UserCreationForm):
         return user
 
 
+class StaffSignupForm(UserCreationForm):
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ('username', 'first_name', 'last_name', 'email')
+        widgets = {
+            'username': forms.TextInput(attrs={
+                'class': 'form-control',
+                'autocomplete': 'username',
+            }),
+            'first_name': forms.TextInput(attrs={'class': 'form-control'}),
+            'last_name': forms.TextInput(attrs={'class': 'form-control'}),
+            'email': forms.EmailInput(attrs={
+                'class': 'form-control',
+                'autocomplete': 'email',
+            }),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['password1'].widget.attrs.update({
+            'class': 'form-control',
+            'autocomplete': 'new-password',
+        })
+        self.fields['password2'].widget.attrs.update({
+            'class': 'form-control',
+            'autocomplete': 'new-password',
+        })
+
+    def save(self, commit=True):
+        user = super().save(commit=commit)
+        if commit:
+            assign_staff_role(user, 'Maintenance Engineer')
+        return user
+
+
 class StaffUserUpdateForm(forms.ModelForm):
     role = forms.ChoiceField(
         choices=STAFF_ROLE_CHOICES,

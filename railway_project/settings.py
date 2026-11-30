@@ -27,6 +27,11 @@ SECRET_KEY = 'django-insecure-^+0it=com55fd73+2(km+9azjsw4_n9pgp&ygsed)y=23v13g(
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
+DEMO_LOGIN_ENABLED = DEBUG and os.getenv('DEMO_LOGIN_ENABLED', '1').lower() in {
+    '1',
+    'true',
+    'yes',
+}
 
 ALLOWED_HOSTS = []
 

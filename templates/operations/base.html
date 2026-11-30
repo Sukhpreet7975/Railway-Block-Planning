@@ -24,13 +24,13 @@
     >
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261130-public-nav">
 
     {% block extra_css %}{% endblock %}
 
 </head>
 
-<body>
+<body class="{% if not user.is_authenticated %}is-public-page {% endif %}{% if request.resolver_match.url_name == 'login' or request.resolver_match.url_name == 'staff_signup' %}is-auth-page{% endif %}">
 
     <div class="app-container">
 
@@ -42,125 +42,109 @@
                 <i class="bi bi-train-front-fill"></i>
                 <span>Railway AI</span>
             </div>
+            <button type="button" class="sidebar-toggle sidebar-close d-lg-none" aria-label="Close navigation">
+                <i class="bi bi-x-lg"></i>
+            </button>
 
-            <!-- Main Menu -->
-            <p class="menu-heading">MAIN MENU</p>
-
-            <a href="{% url 'dashboard' %}" class="nav-link-custom">
-                <i class="bi bi-grid"></i>
-                Dashboard
-            </a>
-
-            <!-- About Project -->
-            <a href="{% url 'about' %}" class="nav-link-custom">
-                <i class="bi bi-info-circle"></i>
-                About Project
-            </a>
+            {% if user.is_authenticated %}
+                <p class="menu-heading">WORKSPACE</p>
+                <a href="{% url 'dashboard' %}" class="nav-link-custom">
+                    <i class="bi bi-grid"></i>Dashboard
+                </a>
+            {% else %}
+                <p class="menu-heading">PUBLIC</p>
+                <a href="{% url 'about' %}" class="nav-link-custom">
+                    <i class="bi bi-info-circle"></i>About Project
+                </a>
+            {% endif %}
 
             {% if user_roles.admin %}
+                <p class="menu-heading">ADMINISTRATION</p>
                 <a href="{% url 'user_management_list' %}" class="nav-link-custom">
-                    <i class="bi bi-people"></i>
-                    User Management
+                    <i class="bi bi-people"></i>User Management
                 </a>
             {% endif %}
 
             {% if user_roles.can_plan %}
+                <p class="menu-heading">REFERENCE DATA</p>
                 <a href="{% url 'section_list' %}" class="nav-link-custom">
-                    <i class="bi bi-signpost-2"></i>
-                    Railway Assets
+                    <i class="bi bi-signpost-2"></i>Railway Sections
                 </a>
                 <a href="{% url 'railway_data' %}" class="nav-link-custom">
-                    <i class="bi bi-geo-alt"></i>
-                    Zones, Divisions & Stations
+                    <i class="bi bi-geo-alt"></i>Zones, Divisions & Stations
                 </a>
                 <a href="{% url 'assets' %}" class="nav-link-custom">
-                    <i class="bi bi-box-seam"></i>
-                    Railway Assets
+                    <i class="bi bi-box-seam"></i>Railway Assets
                 </a>
-
                 <a href="{% url 'train_schedule_list' %}" class="nav-link-custom">
-                    <i class="bi bi-train-front"></i>
-                    Train Schedules
+                    <i class="bi bi-clock-history"></i>Train Schedules
                 </a>
-
                 <a href="{% url 'train_list' %}" class="nav-link-custom">
-                    <i class="bi bi-train-front"></i>
-                    Train Management
+                    <i class="bi bi-train-front"></i>Train Management
                 </a>
             {% endif %}
-
-
-            <!-- Operations Menu -->
-            <p class="menu-heading">OPERATIONS</p>
 
             {% if user_roles.can_view_requests %}
+                <p class="menu-heading">MAINTENANCE</p>
                 <a href="{% url 'maintenance_request_list' %}" class="nav-link-custom">
-                    <i class="bi bi-tools"></i>
-                    Maintenance Requests
+                    <i class="bi bi-tools"></i>Maintenance Requests
                 </a>
             {% endif %}
-
             {% if user_roles.can_suggest %}
                 <a href="{% url 'ai_block_planner' %}" class="nav-link-custom">
-                    <i class="bi bi-cpu"></i>
-                    AI Block Planner
+                    <i class="bi bi-cpu"></i>AI Block Planner
                 </a>
             {% endif %}
-
             {% if user_roles.can_view_live_status %}
                 <a href="{% url 'live_train_status' %}" class="nav-link-custom">
-                    <i class="bi bi-broadcast"></i>
-                    Live Train Status
+                    <i class="bi bi-broadcast"></i>Live Train Status
                 </a>
             {% endif %}
 
+            {% if user_roles.admin or user_roles.controller %}
+                <p class="menu-heading">PLANNING & REVIEW</p>
+            {% endif %}
             {% if user_roles.controller or user_roles.admin %}
                 <a href="{% url 'train_conflict_analysis' %}" class="nav-link-custom">
-                    <i class="bi bi-exclamation-diamond"></i>
-                    Train Conflict Analysis
+                    <i class="bi bi-exclamation-diamond"></i>Train Conflict Analysis
                 </a>
                 <a href="{% url 'block_calendar' %}" class="nav-link-custom">
-                    <i class="bi bi-calendar3"></i>
-                    Block Calendar
+                    <i class="bi bi-calendar3"></i>Block Calendar
+                </a>
+            {% endif %}
+            {% if user_roles.can_view_requests %}
+                <a href="{% url 'block_plan_list' %}" class="nav-link-custom">
+                    <i class="bi bi-calendar-check"></i>Saved Block Plans
+                </a>
+            {% endif %}
+            {% if user_roles.can_optimize %}
+                <a href="{% url 'optimize_all_requests' %}" class="nav-link-custom">
+                    <i class="bi bi-calendar2-check"></i>Multiple Request Optimizer
                 </a>
             {% endif %}
 
+            {% if user_roles.can_view_requests or user_roles.can_optimize or user_roles.admin %}
+                <p class="menu-heading">ACTIVITY & INSIGHTS</p>
+            {% endif %}
             {% if user_roles.can_view_requests %}
-                <a href="{% url 'block_plan_list' %}" class="nav-link-custom">
-                    <i class="bi bi-calendar-check"></i>
-                    Saved Block Plans
-                </a>
                 <a href="{% url 'notification_list' %}" class="nav-link-custom">
-                    <i class="bi bi-bell"></i>
-                    Notifications
+                    <i class="bi bi-bell"></i>Notifications
                     {% if user_roles.unread_notifications %}
-                        <span class="badge bg-danger">{{ user_roles.unread_notifications }}</span>
+                        <span class="badge bg-danger ms-auto">{{ user_roles.unread_notifications }}</span>
                     {% endif %}
                 </a>
             {% endif %}
-
-            {% if user_roles.can_optimize %}
-                <a href="{% url 'optimize_all_requests' %}" class="nav-link-custom">
-                    <i class="bi bi-calendar2-check"></i>
-                    Multiple Request Optimizer
-                </a>
-            {% endif %}
-
-            {% if user_roles.admin %}
-                <a href="{% url 'audit_log_list' %}" class="nav-link-custom">
-                    <i class="bi bi-journal-text"></i>
-                    Audit Log
-                </a>
-                <a href="{% url 'admin:index' %}" class="nav-link-custom">
-                    <i class="bi bi-sliders"></i>
-                    System Settings
-                </a>
-            {% endif %}
-
             {% if user_roles.can_optimize %}
                 <a href="{% url 'reports' %}" class="nav-link-custom">
-                    <i class="bi bi-file-earmark-bar-graph"></i>
-                    Reports
+                    <i class="bi bi-file-earmark-bar-graph"></i>Reports
+                </a>
+            {% endif %}
+            {% if user_roles.admin %}
+                <a href="{% url 'audit_log_list' %}" class="nav-link-custom">
+                    <i class="bi bi-journal-text"></i>Audit Log
+                </a>
+                <a href="{% url 'admin:index' %}" class="nav-link-custom">
+                    <i class="bi bi-sliders"></i>System Settings
                 </a>
             {% endif %}
 
@@ -178,71 +162,77 @@
         <main class="main-content">
 
 
-            <!-- Top Navbar -->
-            <nav class="top-navbar">
+            {% if user.is_authenticated %}
+                <nav class="top-navbar" aria-label="Operations navigation">
+                    <button type="button" class="sidebar-toggle d-lg-none" id="sidebarToggle" aria-label="Open navigation">
+                        <i class="bi bi-list fs-5"></i>
+                    </button>
 
-                <!-- Application Title -->
-                <div>
-                    <h5 class="mb-1">Railway Operations</h5>
+                    <div class="top-navbar-title">
+                        <h5 class="mb-1">Railway Operations</h5>
+                        <small class="text-secondary">
+                            AI-Powered Automatic Block Planning
+                        </small>
+                    </div>
 
-                    <small class="text-secondary">
-                        AI-Powered Automatic Block Planning
-                    </small>
-                </div>
-
-
-                <!-- User Authentication -->
-                <div class="d-flex align-items-center gap-3">
-
-                    {% if user.is_authenticated %}
-
+                    <div class="d-flex align-items-center gap-3">
                         <!-- User Profile -->
                         <div class="admin-profile">
-
                             <i class="bi bi-person-circle"></i>
-
                             <span>
-                                {{ user.username }}
-
                                 {% if user.is_superuser %}
-                                    (Admin)
+                                    {% if user.username == 'Admin' %}Admin{% else %}{{ user.username }} (Admin){% endif %}
                                 {% elif user.groups.first %}
-                                    ({{ user.groups.first.name }})
+                                    {{ user.get_full_name|default:user.username }} ({{ user.groups.first.name }})
+                                {% else %}
+                                    {{ user.get_full_name|default:user.username }}
                                 {% endif %}
                             </span>
-
                         </div>
 
-
-                        <!-- Logout Button -->
                         <form method="POST" action="{% url 'logout' %}">
-
                             {% csrf_token %}
-
                             <button type="submit" class="btn btn-danger btn-sm">
-
                                 <i class="bi bi-box-arrow-right"></i>
                                 Logout
-
                             </button>
-
                         </form>
-
-                    {% else %}
-
-                        <!-- Login Button -->
-                        <a href="{% url 'login' %}" class="btn btn-primary btn-sm">
-
-                            <i class="bi bi-box-arrow-in-right"></i>
+                    </div>
+                </nav>
+            {% else %}
+                <nav class="public-top-navbar" aria-label="Public navigation">
+                    <a class="public-brand" href="{% url 'about' %}">
+                        <span class="public-brand-icon"><i class="bi bi-train-front-fill" aria-hidden="true"></i></span>
+                        <span>Railway AI</span>
+                    </a>
+                    <div class="public-nav-links">
+                        <a
+                            class="public-nav-link{% if request.resolver_match.url_name == 'login' %} active{% endif %}"
+                            href="{% url 'login' %}"
+                            {% if request.resolver_match.url_name == 'login' %}aria-current="page"{% endif %}
+                        >
+                            <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
                             Login
-
                         </a>
-
-                    {% endif %}
-
-                </div>
-
-            </nav>
+                        <a
+                            class="public-nav-link{% if request.resolver_match.url_name == 'about' %} active{% endif %}"
+                            href="{% url 'about' %}"
+                            {% if request.resolver_match.url_name == 'about' %}aria-current="page"{% endif %}
+                        >
+                            <i class="bi bi-info-circle" aria-hidden="true"></i>
+                            About
+                        </a>
+                        <a
+                            class="public-nav-link{% if request.resolver_match.url_name == 'contact' %} active{% endif %}"
+                            href="{% url 'contact' %}"
+                            {% if request.resolver_match.url_name == 'contact' %}aria-current="page"{% endif %}
+                        >
+                            <i class="bi bi-envelope" aria-hidden="true"></i>
+                            Contact Us
+                        </a>
+                    </div>
+                </nav>
+            {% endif %}
 
 
             <!-- Page Content -->
@@ -257,6 +247,7 @@
                         <div
                             class="alert alert-{{ message.tags }} alert-dismissible fade show"
                             role="alert"
+                            {% if message.extra_tags == 'auto-dismiss' %}data-auto-dismiss="12000"{% endif %}
                         >
 
                             {{ message }}
@@ -295,6 +286,35 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            var sidebar = document.querySelector('.sidebar');
+            var sidebarToggle = document.getElementById('sidebarToggle');
+            var sidebarClose = document.querySelector('.sidebar-close');
+            document.querySelectorAll('.alert[data-auto-dismiss]').forEach(function (alert) {
+                var dismissAfter = parseInt(alert.getAttribute('data-auto-dismiss'), 10);
+                if (dismissAfter > 0) {
+                    window.setTimeout(function () {
+                        if (alert.classList.contains('show')) {
+                            bootstrap.Alert.getOrCreateInstance(alert).close();
+                        }
+                    }, dismissAfter);
+                }
+            });
+            if (sidebarToggle && sidebar) {
+                sidebarToggle.addEventListener('click', function () {
+                    sidebar.classList.add('open');
+                });
+            }
+            if (sidebarClose && sidebar) {
+                sidebarClose.addEventListener('click', function () {
+                    sidebar.classList.remove('open');
+                });
+            }
+            document.querySelectorAll('.nav-link-custom').forEach(function (link) {
+                if (link.getAttribute('href') === window.location.pathname) {
+                    link.classList.add('active');
+                    link.setAttribute('aria-current', 'page');
+                }
+            });
             document.querySelectorAll('form').forEach(function (form) {
                 form.addEventListener('submit', function () {
                     var overlay = document.getElementById('app-loading-overlay');

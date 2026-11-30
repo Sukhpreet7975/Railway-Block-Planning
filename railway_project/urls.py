@@ -16,11 +16,19 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+from operations.views import ProjectLoginView, demo_role_login, staff_signup
 
 urlpatterns = [
     path('admin/', admin.site.urls),
 
     # Authentication URLs
+    path('accounts/login/', ProjectLoginView.as_view(), name='login'),
+    path('accounts/staff-signup/', staff_signup, name='staff_signup'),
+    path(
+        'accounts/demo-login/<slug:role>/',
+        demo_role_login,
+        name='demo_role_login',
+    ),
     path('accounts/', include('django.contrib.auth.urls')),
 
     # Application URLs

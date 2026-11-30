@@ -1,14 +1,19 @@
 from datetime import date, datetime, time, timedelta
+import ipaddress
+import secrets
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth import login as auth_login
+from django.contrib.auth.views import LoginView
 from django.contrib import messages
+from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.db.models.deletion import ProtectedError
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -36,6 +41,7 @@ from .forms import (
     RailwayAssetForm,
     STAFF_ROLE_CHOICES,
     RailwaySectionForm,
+    StaffSignupForm,
     StaffUserCreateForm,
     StaffUserUpdateForm,
     SelectedUserPasswordResetForm,
@@ -74,6 +80,125 @@ from .services.activity import (
 )
 
 User = get_user_model()
+
+
+def demo_login_allowed(request):
+    if not getattr(settings, 'DEMO_LOGIN_ENABLED', False):
+        return False
+    try:
+        return ipaddress.ip_address(request.META.get('REMOTE_ADDR', '')).is_loopback
+    except ValueError:
+        return False
+
+
+class ProjectLoginView(LoginView):
+    template_name = 'registration/login.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['demo_login_available'] = demo_login_allowed(self.request)
+        context['staff_form'] = StaffSignupForm()
+        return context
+
+
+def staff_signup(request):
+    if request.method == 'POST':
+        form = StaffSignupForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            auth_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+            messages.success(request, 'Staff account created. You are now signed in.')
+            return redirect('dashboard')
+    else:
+        form = StaffSignupForm()
+
+    return render(
+        request,
+        'registration/login.html',
+        {
+            'staff_form': form,
+            'staff_signup_active': True,
+            'demo_login_available': demo_login_allowed(request),
+            'next': request.GET.get('next', ''),
+        },
+    )
+
+
+@require_POST
+def demo_role_login(request, role):
+    if not demo_login_allowed(request):
+        return HttpResponseForbidden('Development demo login is only available locally.')
+    if role not in ('admin', 'staff'):
+        raise Http404
+
+    username = 'Admin' if role == 'admin' else 'Rahul'
+    legacy_username = 'demo_admin' if role == 'admin' else 'demo_staff'
+    group_name = 'Admin' if role == 'admin' else 'Maintenance Engineer'
+    first_name = 'Admin' if role == 'admin' else 'Rahul'
+
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(username=username).first()
+        if user is None:
+            user = User.objects.select_for_update().filter(
+                username=legacy_username
+            ).first()
+
+        if user is not None and User.objects.filter(
+            username__iexact=username
+        ).exclude(pk=user.pk).exists():
+            messages.error(
+                request,
+                f'The username {username} is already in use; the demo account was not changed.',
+            )
+            return redirect('login')
+
+        if user is None:
+            password = secrets.token_urlsafe(32)
+            if role == 'admin':
+                user = User.objects.create_superuser(
+                    username=username,
+                    email='',
+                    password=password,
+                    first_name=first_name,
+                )
+            else:
+                user = User.objects.create_user(
+                    username=username,
+                    email='',
+                    password=password,
+                    first_name=first_name,
+                )
+        elif (
+            not user.is_active
+            or (role == 'admin' and not user.is_superuser)
+            or (
+                role == 'staff'
+                and (
+                    user.is_superuser
+                    or not user.groups.filter(name=group_name).exists()
+                )
+            )
+        ):
+            messages.error(
+                request,
+                'The reserved demo account name is already assigned to another account.',
+            )
+            return redirect('login')
+
+        if user.username != username or user.first_name != first_name:
+            user.username = username
+            user.first_name = first_name
+            user.save(update_fields=['username', 'first_name'])
+        Group.objects.get_or_create(name=group_name)[0].user_set.add(user)
+
+    auth_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+    account_label = 'Admin' if role == 'admin' else 'Rahul (Maintenance Engineer)'
+    messages.info(
+        request,
+        f'Signed in as {account_label}.',
+        extra_tags='auto-dismiss',
+    )
+    return redirect('dashboard')
 
 
 def can_access_maintenance_request(user, maintenance_request):
@@ -684,6 +809,11 @@ def candidate_has_conflict(
 # 1. HOME PAGE / DASHBOARD
 # ============================================================
 
+def public_home(request):
+    """Display the public landing page."""
+    return render(request, 'operations/public_home.html')
+
+
 @maintenance_staff_required
 def home(request):
     """Display the main dashboard with live database analytics."""
@@ -866,11 +996,15 @@ def home(request):
 # ============================================================
 
 def about(request):
-
     return render(
         request,
         'operations/about.html'
     )
+
+
+def contact(request):
+    return render(request, 'operations/contact.html')
+
 
 # ============================================================
 # 3. DASHBOARD PAGE

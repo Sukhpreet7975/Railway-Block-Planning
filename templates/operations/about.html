@@ -5,11 +5,10 @@
 
 {% block content %}
 
-<div class="container-fluid">
+<div class="container-fluid about-page">
 
     <!-- Hero Section -->
-    <div class="card border-0 shadow-sm mb-4 overflow-hidden"
-         style="background: linear-gradient(120deg, #172554, #312e81, #4338ca); color: white;">
+    <div class="card about-hero border-0 shadow-sm mb-4 overflow-hidden">
 
         <div class="card-body p-4 p-lg-5">
 
@@ -17,39 +16,46 @@
 
                 <div class="col-lg-9">
 
-                    <span class="badge rounded-pill bg-white text-primary px-3 py-2 mb-3">
+                    <span class="badge rounded-pill about-hero-badge px-3 py-2 mb-3">
                         <i class="bi bi-info-circle"></i>
                         ABOUT THE PROJECT
                     </span>
 
-                    <h1 class="fw-bold mb-2">
-                        AI Powered Automatic Block Planning
-                    </h1>
+                    <p class="about-eyebrow mb-2">RAILWAY OPERATIONS · ACADEMIC PROTOTYPE</p>
+
+                    <h1 class="fw-bold mb-2">AI-Powered Block Planning</h1>
 
                     <h5 class="fw-normal text-white-50 mb-3">
                         Maximizing Asset Availability for Train Operations
                         on Indian Railways
                     </h5>
 
-                    <p class="mb-4" style="max-width: 850px; line-height: 1.8;">
-                        A web-based railway maintenance planning prototype
-                        that identifies suitable maintenance time windows
-                        by considering train schedules, maintenance duration,
-                        priorities and existing block plans.
+                    <p class="about-hero-copy mb-4">
+                        A decision-support system for planning railway maintenance around
+                        scheduled train movements, maintenance needs, and existing block plans.
+                        Recommendations require human review and never authorize track access.
                     </p>
 
                     <div class="d-flex flex-wrap gap-2">
-
-                        <a href="{% url 'ai_block_planner' %}" class="btn btn-light text-primary fw-semibold">
-                            <i class="bi bi-cpu"></i>
-                            Explore AI Planner
-                        </a>
-
-                        <a href="{% url 'dashboard' %}" class="btn btn-outline-light">
-                            <i class="bi bi-grid"></i>
-                            View Dashboard
-                        </a>
-
+                        {% if user.is_authenticated %}
+                            <a href="{% url 'ai_block_planner' %}" class="btn btn-light text-primary fw-semibold">
+                                <i class="bi bi-cpu"></i>
+                                Explore AI Planner
+                            </a>
+                            <a href="{% url 'dashboard' %}" class="btn btn-outline-light">
+                                <i class="bi bi-grid"></i>
+                                View Dashboard
+                            </a>
+                        {% else %}
+                            <a href="{% url 'login' %}" class="btn btn-light text-primary fw-semibold">
+                                <i class="bi bi-box-arrow-in-right"></i>
+                                Login
+                            </a>
+                            <a href="{% url 'contact' %}" class="btn btn-outline-light">
+                                <i class="bi bi-envelope"></i>
+                                Contact Us
+                            </a>
+                        {% endif %}
                     </div>
 
                 </div>
@@ -57,12 +63,9 @@
 
                 <div class="col-lg-3 d-none d-lg-flex justify-content-center">
 
-                    <div class="rounded-circle d-flex align-items-center justify-content-center"
-                         style="width: 170px; height: 170px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25);">
+                    <div class="about-hero-mark rounded-circle d-flex align-items-center justify-content-center">
 
-                        <i class="bi bi-train-front-fill"
-                           style="font-size: 90px; color: white;">
-                        </i>
+                        <i class="bi bi-train-front-fill"></i>
 
                     </div>
 
@@ -93,14 +96,14 @@
 
             </div>
 
-            <p class="text-muted" style="line-height: 1.8;">
+            <p class="text-muted about-body-copy">
                 Railway maintenance activities require temporary
                 blocks of railway sections. Poorly timed maintenance
                 can interfere with train schedules and affect
                 railway operations.
             </p>
 
-            <p class="text-muted mb-0" style="line-height: 1.8;">
+            <p class="text-muted mb-0 about-body-copy">
                 This project aims to make maintenance planning more
                 systematic by using a scheduling engine to identify
                 suitable time slots. It considers train movements,
@@ -276,6 +279,51 @@
 
                 </div>
 
+                <div class="col-md-6">
+                    <div class="d-flex gap-3">
+                        <div class="rounded-3 bg-info bg-opacity-10 p-3 flex-shrink-0 about-feature-icon">
+                            <i class="bi bi-broadcast fs-4 text-info"></i>
+                        </div>
+                        <div>
+                            <h6 class="fw-bold mb-2">Supplementary Live Train Data</h6>
+                            <p class="text-muted mb-0">
+                                Optional cached RailEngine status helps planners review reported train status,
+                                delay, and data freshness. It is kept separate from timetable occupancy.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="d-flex gap-3">
+                        <div class="rounded-3 bg-success bg-opacity-10 p-3 flex-shrink-0 about-feature-icon">
+                            <i class="bi bi-person-check fs-4 text-success"></i>
+                        </div>
+                        <div>
+                            <h6 class="fw-bold mb-2">Role-Based Workflows</h6>
+                            <p class="text-muted mb-0">
+                                Admins, operations controllers, maintenance engineers, and supervisors
+                                see workflows appropriate to their assigned responsibilities.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="d-flex gap-3">
+                        <div class="rounded-3 bg-warning bg-opacity-10 p-3 flex-shrink-0 about-feature-icon">
+                            <i class="bi bi-clipboard2-check fs-4 text-warning"></i>
+                        </div>
+                        <div>
+                            <h6 class="fw-bold mb-2">Execution, Evidence & Release</h6>
+                            <p class="text-muted mb-0">
+                                Sequential maintenance progress, private evidence, inspection, audit history,
+                                and authorized release are recorded in the application.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
 
                 <div class="col-md-6">
 
@@ -444,6 +492,104 @@
     </div>
 
 
+    <!-- Public directory of protected workspace pages -->
+    <section class="card workspace-directory border-0 shadow-sm mb-4">
+        <div class="card-body p-4 p-lg-5">
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+                <div>
+                    <p class="about-eyebrow text-primary mb-2">WORKSPACE GUIDE</p>
+                    <h4 class="fw-bold mb-1">Operations Workspace Pages</h4>
+                    <p class="text-muted mb-0">
+                        A public overview of the role-protected pages available after signing in.
+                    </p>
+                </div>
+                {% if not user.is_authenticated %}
+                    <a href="{% url 'login' %}" class="btn btn-outline-primary">
+                        <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>Sign in
+                    </a>
+                {% endif %}
+            </div>
+
+            <div class="row g-3">
+                <div class="col-lg-6">
+                    <details class="workspace-directory-item">
+                        <summary>
+                            <span class="workspace-directory-icon directory-blue"><i class="bi bi-shield-lock" aria-hidden="true"></i></span>
+                            <span><strong>Administrator</strong><small>System, people, planning and approvals</small></span>
+                            <i class="bi bi-chevron-down workspace-directory-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <ul>
+                            <li>Railway Operations Dashboard</li>
+                            <li>User Management and user account forms</li>
+                            <li>Railway Sections; Railway Zones, Divisions and Stations</li>
+                            <li>Railway Asset Management; Train Management; Train Schedules</li>
+                            <li>Maintenance Requests and request forms</li>
+                            <li>AI Block Planner; Multiple Request Optimizer</li>
+                            <li>Train Conflict Analysis; Block Calendar; Saved Block Plans</li>
+                            <li>Maintenance Work, Notifications, Reports and Audit Log</li>
+                            <li>System Settings (Django Admin)</li>
+                        </ul>
+                    </details>
+                </div>
+                <div class="col-lg-6">
+                    <details class="workspace-directory-item">
+                        <summary>
+                            <span class="workspace-directory-icon directory-purple"><i class="bi bi-diagram-3" aria-hidden="true"></i></span>
+                            <span><strong>Operations Controller</strong><small>Timetables, planning, conflict review and reports</small></span>
+                            <i class="bi bi-chevron-down workspace-directory-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <ul>
+                            <li>Operations Controller Dashboard</li>
+                            <li>Railway Sections, Railway Data, Railway Assets, Trains and Train Schedules (view)</li>
+                            <li>Maintenance Requests; AI Block Planner; Multiple Request Optimizer</li>
+                            <li>Live Train Status; Train Conflict Analysis; Block Calendar</li>
+                            <li>Saved Block Plans; Maintenance Work verification</li>
+                            <li>Notifications and Railway Operations Reports</li>
+                        </ul>
+                    </details>
+                </div>
+                <div class="col-lg-6">
+                    <details class="workspace-directory-item">
+                        <summary>
+                            <span class="workspace-directory-icon directory-green"><i class="bi bi-person-gear" aria-hidden="true"></i></span>
+                            <span><strong>Maintenance Engineer</strong><small>Submit requests and follow planning decisions</small></span>
+                            <i class="bi bi-chevron-down workspace-directory-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <ul>
+                            <li>Maintenance Engineer Dashboard</li>
+                            <li>My Maintenance Requests and New Maintenance Request form</li>
+                            <li>AI Block Planner for the engineer's pending requests</li>
+                            <li>Live Train Status (supplementary information)</li>
+                            <li>Saved Block Plans, Notifications and permitted Work/Evidence pages</li>
+                        </ul>
+                    </details>
+                </div>
+                <div class="col-lg-6">
+                    <details class="workspace-directory-item">
+                        <summary>
+                            <span class="workspace-directory-icon directory-amber"><i class="bi bi-clipboard2-check" aria-hidden="true"></i></span>
+                            <span><strong>Maintenance Supervisor</strong><small>Update assigned work and evidence</small></span>
+                            <i class="bi bi-chevron-down workspace-directory-chevron" aria-hidden="true"></i>
+                        </summary>
+                        <ul>
+                            <li>Maintenance Supervisor Dashboard</li>
+                            <li>Assigned Maintenance Requests and Saved Block Plans</li>
+                            <li>Maintenance Work progress for assigned, approved work</li>
+                            <li>Evidence upload and permitted evidence downloads</li>
+                            <li>Notifications and Live Train Status</li>
+                        </ul>
+                    </details>
+                </div>
+            </div>
+
+            <div class="workspace-directory-note mt-3">
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                <span>About Project is the public information page. Dashboards and operational pages require authentication and role permissions; sign-in, sign-up, and password recovery are account-access pages. Page access is enforced by the server, not just hidden from the menu.</span>
+            </div>
+        </div>
+    </section>
+
+
     <!-- Working Process -->
     <div class="card border-0 shadow-sm mb-4">
 
@@ -574,6 +720,22 @@
 
     </div>
 
+
+    <!-- Role workflow -->
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-body p-4 p-lg-5">
+            <div class="mb-4">
+                <h4 class="fw-bold mb-1"><i class="bi bi-diagram-3 text-primary"></i> From Request to Formal Release</h4>
+                <p class="text-muted mb-0">A human-reviewed workflow with explicit operational boundaries.</p>
+            </div>
+            <div class="row g-3">
+                <div class="col-sm-6 col-xl-3"><div class="about-step h-100"><span>01</span><h6>Engineer reports work</h6><p>Submit a section, maintenance need, duration, priority, and supporting details.</p></div></div>
+                <div class="col-sm-6 col-xl-3"><div class="about-step h-100"><span>02</span><h6>Planner reviews options</h6><p>Timetable gaps and existing blocks are checked; candidate slots are ranked.</p></div></div>
+                <div class="col-sm-6 col-xl-3"><div class="about-step h-100"><span>03</span><h6>Authority decides</h6><p>Controller review and authorized approval happen before scheduled work.</p></div></div>
+                <div class="col-sm-6 col-xl-3"><div class="about-step h-100"><span>04</span><h6>Work is verified</h6><p>Progress and evidence are reviewed before the authorized formal release.</p></div></div>
+            </div>
+        </div>
+    </div>
 
     <!-- Technology Stack -->
     <div class="card border-0 shadow-sm mb-4">
@@ -735,8 +897,7 @@
 
 
     <!-- Prototype Disclaimer -->
-    <div class="card border-0 shadow-sm mb-4"
-         style="background: #fff8e7;">
+    <div class="card about-safety-card border-0 shadow-sm mb-4">
 
         <div class="card-body p-4">
 
@@ -748,16 +909,15 @@
 
                 <div>
 
-                    <h5 class="fw-bold mb-2">
-                        Prototype Disclaimer
-                    </h5>
+                    <h5 class="fw-bold mb-2">Safety & Data Limitations</h5>
 
                     <p class="text-muted mb-0">
-                        This application is an academic prototype that uses
-                        simulated railway data. Its block-plan recommendations
-                        and approvals do not authorize actual railway
-                        maintenance blocks or replace official railway
-                        operating and safety procedures.
+                        This is an academic decision-support prototype. Timetable gaps and live train
+                        locations do not prove that a section is clear. Live status is optional,
+                        third-party information and may be stale or unavailable. Recommendations and
+                        application approvals do not authorize real railway blocks or replace railway
+                        control coordination, possession rules, approved safety procedures, or qualified
+                        personnel.
                     </p>
 
                 </div>

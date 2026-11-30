@@ -1,0 +1,73 @@
+{% extends 'operations/base.html' %}
+
+{% block title %}Home | Railway Block Planning{% endblock %}
+
+{% block content %}
+<div class="container-fluid public-home-page">
+    <section class="public-home-hero card mb-4">
+        <div class="card-body p-4 p-lg-5">
+            <p class="public-home-kicker mb-2">RAILWAY OPERATIONS · ACADEMIC PROTOTYPE</p>
+            <h1 class="fw-bold mb-3">Plan maintenance around railway operations</h1>
+            <p class="public-home-copy mb-4">
+                An AI-powered decision-support system that analyzes train timetables,
+                maintenance needs, and existing block plans to suggest possible work windows.
+            </p>
+            <div class="d-flex flex-wrap gap-2">
+                {% if user.is_authenticated %}
+                    <a href="{% url 'dashboard' %}" class="btn btn-light text-primary fw-bold">
+                        <i class="bi bi-grid me-1" aria-hidden="true"></i>Open Dashboard
+                    </a>
+                {% else %}
+                    <a href="{% url 'login' %}" class="btn btn-light text-primary fw-bold">
+                        <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>Login
+                    </a>
+                {% endif %}
+                <a href="{% url 'about' %}" class="btn btn-outline-light">
+                    <i class="bi bi-info-circle me-1" aria-hidden="true"></i>About Project
+                </a>
+                <a href="{% url 'contact' %}" class="btn btn-outline-light">
+                    <i class="bi bi-envelope me-1" aria-hidden="true"></i>Contact Us
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <section class="mb-4" aria-labelledby="public-home-features">
+        <div class="public-home-section-heading">
+            <p class="public-home-section-kicker">A CLEARER PLANNING WORKFLOW</p>
+            <h2 id="public-home-features">One workspace for maintenance planning</h2>
+        </div>
+        <div class="row g-3">
+            <div class="col-md-6 col-xl-4">
+                <article class="public-home-feature">
+                    <span class="public-home-feature-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
+                    <h3>Review train schedules</h3>
+                    <p>See timetable movements and occupied intervals for the selected railway section.</p>
+                </article>
+            </div>
+            <div class="col-md-6 col-xl-4">
+                <article class="public-home-feature">
+                    <span class="public-home-feature-icon feature-purple"><i class="bi bi-calendar2-check" aria-hidden="true"></i></span>
+                    <h3>Explore possible windows</h3>
+                    <p>Compare maintenance duration, priority, train movements, and existing block plans.</p>
+                </article>
+            </div>
+            <div class="col-md-6 col-xl-4">
+                <article class="public-home-feature">
+                    <span class="public-home-feature-icon feature-green"><i class="bi bi-people" aria-hidden="true"></i></span>
+                    <h3>Keep people in control</h3>
+                    <p>Review recommendations through role-based workflows, approval, and work tracking.</p>
+                </article>
+            </div>
+        </div>
+    </section>
+
+    <aside class="public-home-safety">
+        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+        <p>
+            Academic decision support only: timetable gaps, live train locations, and application
+            approvals do not confirm track clearance or authorize real railway maintenance.
+        </p>
+    </aside>
+</div>
+{% endblock %}
