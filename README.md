@@ -28,12 +28,14 @@
 14. [Sample Data](#sample-data)
 15. [Application Workflow](#application-workflow)
 16. [Security](#security)
-17. [Development Roadmap](#development-roadmap)
-18. [Testing Checklist](#testing-checklist)
-19. [Limitations](#limitations)
-20. [Future Enhancements](#future-enhancements)
-21. [Disclaimer](#disclaimer)
-22. [Project Information](#project-information)
+17. [Implementation Status](#implementation-status)
+18. [Testing](#testing)
+19. [Manual Testing Checklist](#manual-testing-checklist)
+20. [Limitations](#limitations)
+21. [Future Enhancements](#future-enhancements)
+22. [Disclaimer](#disclaimer)
+23. [Project Information](#project-information)
+24. [License](#license)
 
 ------------------------------------------------------------------------
 
@@ -45,15 +47,18 @@ electrical inspection must be planned around train movements. Finding a
 suitable time window manually can be difficult, especially when several
 schedules and maintenance requests must be considered.
 
-This project proposes a web-based **Railway Maintenance Block Planning
+This project implements a web-based **Railway Maintenance Block Planning
 System**. It brings railway sections, train schedules, maintenance
-requests, proposed block plans, and planning reports together in one
-platform.
+requests, proposed block plans, approval decisions, execution tracking,
+and planning reports together in one platform.
 
 The system analyses train schedule intervals for a selected railway
 section, identifies free time windows, and recommends windows that can
-accommodate the requested maintenance duration. Its goal is to support
-more organised, consistent, and data-informed maintenance planning.
+accommodate the requested maintenance duration. For multiple pending
+requests, it uses Google OR-Tools CP-SAT to select non-overlapping
+candidates on each section while considering request priority and
+preferred timing. Its goal is to support more organised, consistent,
+and data-informed maintenance planning.
 
 ## Problem Statement
 
@@ -118,15 +123,13 @@ The distinctive contribution is this particular integration and
 implementation. The project does not claim that railway block planning
 or automated railway scheduling is itself a new concept.
 
-> **Technical accuracy:** The single-request planner is a rule-based
-> scheduling engine, not a trained machine-learning model. Describe it
-> as automated or intelligent scheduling. Claim AI-based multi-request
-> optimisation only after that feature has been implemented and tested.
+> **Technical accuracy:** The single-request planner is rule-based.
+> Multi-request planning uses Google OR-Tools CP-SAT constraint
+> optimisation. Neither component is a trained machine-learning model.
 
 ## Features and Functionality
 
-The following table describes the project modules. Confirm each module
-against the current code before claiming it as completed.
+The following modules are implemented in the current repository:
 
   -----------------------------------------------------------------------
   Module                              Functionality
@@ -154,12 +157,13 @@ against the current code before claiming it as completed.
   Saved block plans                   Stores and displays proposed plans
                                       and their statuses.
 
-  Approval workflow                   Supports review and status changes
-                                      when approval actions are enabled.
+  Approval workflow                   Lets authorised users approve,
+                                      reject, and cancel proposed plans.
 
-  Multiple-request optimiser          Intended to optimise several
-                                      requests together, subject to
-                                      implementation and testing.
+  Multiple-request optimiser          Uses Google OR-Tools CP-SAT to
+                                      select compatible slots for pending
+                                      requests; conflicts are prevented
+                                      on the same section.
 
   Reports                             Presents maintenance requests,
                                       block plans, and availability
@@ -170,17 +174,17 @@ against the current code before claiming it as completed.
                                       management actions to authorised
                                       users.
 
-  Live train information               Optionally retrieves third-party
+  Live train information              Optionally retrieves third-party
                                       running status, caches responses,
                                       stores successful timestamped
                                       snapshots, and displays delay or
                                       freshness warnings.
 
-  Maintenance execution                Tracks safety-stage progress,
+  Maintenance execution               Tracks safety-stage progress,
                                       evidence, inspection, verification,
                                       and authorised block release.
 
-  Audit and notifications              Records workflow actions and
+  Audit and notifications             Records workflow actions and
                                       provides recipient-scoped in-app
                                       notifications.
   -----------------------------------------------------------------------
@@ -223,8 +227,7 @@ The single-request scheduling process uses time intervals:
     duration.
 8.  Feasible windows are ranked by their difference from the preferred
     start time, with earlier times used as a tie-breaker.
-9.  The planner reviews a recommendation and saves a proposed plan if
-    the save workflow is enabled.
+9.  The planner reviews a recommendation and can save a proposed plan.
 
 ### Simplified example
 
@@ -300,10 +303,9 @@ permissions.
   SQLite                              Development database
 
   Chart.js                            Dashboard visualisations, where
-                                      configured
+                                      used by the templates
 
-  Google OR-Tools                     Constraint-based multi-request
-                                      optimisation
+  Google OR-Tools                     CP-SAT multi-request scheduling
 
   Visual Studio Code                  Development environment
 
@@ -313,7 +315,7 @@ permissions.
 ## Project Structure
 
 The project is organised as a Django project with an `operations`
-application. The exact files may vary as development continues.
+application:
 
 ``` text
 RailwayBlockPlanning/
@@ -328,11 +330,15 @@ RailwayBlockPlanning/
 ├── operations/
 │   ├── migrations/
 │   ├── services/
-│   │   ├── __init__.py
+│   │   ├── activity.py
+│   │   ├── analytics.py
 │   │   ├── block_planner.py
-│   │   └── multi_request_optimizer.py
+│   │   ├── maintenance_workflow.py
+│   │   ├── multi_request_optimizer.py
+│   │   └── railway_engine.py
 │   ├── admin.py
 │   ├── apps.py
+│   ├── context_processors.py
 │   ├── decorators.py
 │   ├── forms.py
 │   ├── models.py
@@ -347,6 +353,8 @@ RailwayBlockPlanning/
 │   │   ├── about.html
 │   │   ├── ai_block_planner.html
 │   │   ├── block_plan_list.html
+│   │   ├── multi_request_optimizer.html
+│   │   ├── maintenance_work.html
 │   │   └── reports.html
 │   └── registration/
 │       └── login.html
@@ -354,9 +362,6 @@ RailwayBlockPlanning/
     └── css/
         └── style.css
 ```
-
-Remove any paths from this tree that do not exist in your final
-repository.
 
 ## Database Design
 
@@ -411,6 +416,8 @@ Stores maintenance work:
 -   `priority`
 -   `preferred_start`
 -   `status`
+-   `submitted_by`
+-   `assigned_to`
 -   `created_at`
 
 ### BlockPlan
@@ -424,8 +431,22 @@ Stores a planned maintenance block:
 -   `created_at`
 
 Typical plan statuses include Proposed, Approved, Cancelled, and
-Completed. Check `operations/models.py` for the exact relationships and
-choices in your version.
+Rejected, and Completed. A plan records its decision reason, decision
+maker, and decision time as well as its request and planned interval.
+
+### Execution and supporting records
+
+-   `MaintenanceExecution` tracks work from team arrival and safety
+    checks through work, inspection, verification, and block release.
+-   `MaintenanceProgressEvent` records each execution status transition
+    and its actor and note.
+-   `MaintenanceEvidence` associates uploaded JPG, PNG, or PDF evidence
+    with an execution. Files are limited to 5 MB and checked against
+    their file signature.
+-   `AuditLog` records application actions and related object details.
+-   `Notification` stores user-specific messages and read timestamps.
+-   `LiveTrainSnapshot` stores timestamped third-party status responses;
+    it is separate from timetable schedule data.
 
 ## Installation
 
@@ -438,14 +459,12 @@ choices in your version.
 
 ### 1. Clone the repository
 
-Replace the placeholder URL with your GitHub repository URL:
-
 ``` bash
-git clone https://github.com/YOUR-USERNAME/YOUR-REPOSITORY.git
-cd RailwayBlockPlanning
+git clone https://github.com/Sukhpreet7975/Railway-Block-Planning.git
+cd Railway-Block-Planning
 ```
 
-Alternatively, open your existing project folder in VS Code.
+Alternatively, open the existing project folder in VS Code.
 
 ### 2. Create and activate a virtual environment
 
@@ -468,31 +487,22 @@ organisation's approved PowerShell execution-policy guidance.
 
 ### 3. Install dependencies
 
-If `requirements.txt` is available:
-
 ``` bash
 python -m pip install -r requirements.txt
 ```
 
-If it has not yet been created:
+The requirements file installs Django, Requests, python-dotenv, and
+Google OR-Tools (among other pinned dependencies). OR-Tools is required
+by the multi-request optimiser.
+
+### 4. Apply database migrations
 
 ``` bash
-python -m pip install django
-```
-
-Install optional packages only when the related code uses them. For
-example, if the optimiser imports OR-Tools:
-
-``` bash
-python -m pip install ortools
-```
-
-### 4. Apply migrations
-
-``` bash
-python manage.py makemigrations
 python manage.py migrate
 ```
+
+Use `python manage.py makemigrations` only when you have changed a model
+and are creating a new migration during development.
 
 ### 5. Create an administrator
 
@@ -571,7 +581,8 @@ site access is separate and requires the user's Django staff permission.
 
 The live-status integration is supplementary and uses the third-party
 Railway Engine API only when `RAILWAY_API_KEY` is configured in the
-environment. Do not commit the key. Successful responses are cached for
+environment (for example, in the root `.env` file, which is ignored by
+Git). Do not commit the key. Successful responses are cached for
 900 seconds by default and stored as timestamped live snapshots, separate
 from timetable schedules. The planner checks at most five unique trains
 per view by default; configure `LIVE_TRAIN_CACHE_TIMEOUT` or
@@ -599,21 +610,28 @@ Stop the development server with `CTRL + C`.
 
 Useful routes in the current project design:
 
-  Page                   Local URL
-  ---------------------- --------------------------
-  Home                   `/`
-  Dashboard              `/dashboard/`
-  Login                  `/accounts/login/`
-  Railway sections       `/sections/`
-  Trains                 `/trains/`
-  Train schedules        `/train-schedules/`
-  Maintenance requests   `/maintenance-requests/`
-  AI block planner       `/ai-planner/`
-  Saved block plans      `/block-plans/`
-  Reports                `/reports/`
-  Django Admin           `/admin/`
+  Page or feature              Local URL
+  ---------------------------- ----------------------------------
+  Home                         `/`
+  About                        `/about/`
+  Dashboard                    `/dashboard/`
+  Login                        `/accounts/login/`
+  Railway sections             `/sections/`
+  Trains                       `/trains/`
+  Train schedules              `/train-schedules/`
+  Maintenance requests         `/maintenance-requests/`
+  Single-request planner       `/ai-planner/`
+  Multi-request optimiser      `/optimize-all/`
+  Saved block plans            `/block-plans/`
+  Reports                      `/reports/`
+  Live train status            `/live-train-status/`
+  Notifications                `/notifications/`
+  Audit log                    `/audit-log/`
+  User management              `/users/`
+  Django Admin                 `/admin/`
 
-Routes may differ if your `operations/urls.py` has been changed.
+The route list is defined in `operations/urls.py`; some pages and actions
+require an authenticated user with the appropriate role.
 
 ## Sample Data
 
@@ -640,48 +658,48 @@ and priorities.
 All sample records are for software testing and demonstration. They are
 not verified timetables or live railway information.
 
+The repository does not include a separate sample-data fixture. Add
+sections, trains, schedules, and maintenance requests through the
+application's management pages or Django Admin before trying the
+planner.
+
 ## Application Workflow
 
-``` text
-Authorised user logs in
-          |
-          v
-Selects or creates a maintenance request
-          |
-          v
-Selects a railway section and planning date
-          |
-          v
-System retrieves train schedules
-          |
-          v
-Occupied intervals are identified and merged
-          |
-          v
-Free maintenance windows are calculated
-          |
-          v
-Feasible windows are ranked and displayed
-          |
-          v
-Planner reviews a recommendation
-          |
-          v
-Proposed block plan is saved
-          |
-          v
-Authorised administrator reviews the plan
-          |
-          v
-Plan status and reports are updated
-```
+The diagram shows the implemented planning and maintenance lifecycle.
+Live train status, when configured, is supplementary information only:
+it is never used as proof that a section is clear.
 
-This represents the intended workflow. Verify each step in the running
-application before describing it as completed.
+```mermaid
+flowchart TD
+    A[Authorised user signs in] --> B[Create or select maintenance request]
+    B --> C[Select section and planning date]
+    C --> D[Load section train schedules]
+    C --> E[Load applicable proposed and approved blocks]
+    D --> F[Merge occupied intervals]
+    E --> F
+    F --> G[Calculate free windows and filter by task duration]
+    G --> H[Rank candidate times by preferred start]
+    H --> I[Review recommendation]
+    I --> J[Save proposed block plan]
+    J --> K{Controller decision}
+    K -->|Approve| L[Plan approved]
+    K -->|Reject| M[Plan rejected]
+    K -->|Cancel| N[Plan cancelled]
+    L --> O[Record execution progress and evidence]
+    O --> P[Inspect and verify completed work]
+    P --> Q[Authorised block release]
+    J --> R[Update dashboard, reports, audit log and notifications]
+    L --> R
+    M --> R
+    N --> R
+    Q --> R
+    S[Optional OR-Tools multi-request optimisation] -. selects non-overlapping candidates .-> J
+    T[Optional live status API] -. supplementary context only .-> H
+```
 
 ## Security
 
-The application uses or is designed to use:
+The application includes:
 
 -   Django authentication for login and logout.
 -   CSRF tokens in POST forms.
@@ -690,52 +708,70 @@ The application uses or is designed to use:
 -   ModelForms for structured data entry.
 -   Form validation for relevant date and time fields.
 -   Protected database relationships where configured.
+-   Role-aware views and permission-checked evidence downloads.
+-   Evidence file extension, size, and signature validation.
 
-Before production deployment, additional work is required: secure secret
-management, HTTPS, production database configuration, logging, backups,
-deployment hardening, and a complete permissions review.
+### Deployment warning
 
-## Development Roadmap
+The checked-in Django settings are for local development (`DEBUG` is
+enabled and the development secret key is in the settings file). Do not
+deploy these settings to a public server. Before deployment, move the
+secret key to a protected environment variable, disable debug mode,
+configure allowed hosts, use HTTPS and a production database, set up
+private media storage, and complete a permissions and deployment
+security review.
+
+## Implementation Status
 
   -----------------------------------------------------------------------
-  Stage                               Work
+  Status                              Implemented scope
   ----------------------------------- -----------------------------------
-  1                                   Django environment and project
-                                      setup
+  Implemented                         Django application, database
+                                      models, migrations, templates, and
+                                      role-aware views.
 
-  2                                   Application structure, views, and
-                                      URLs
+  Implemented                         Section, train, schedule, and
+                                      maintenance request management.
 
-  3                                   Templates and dashboard interface
+  Implemented                         Single-request time-window
+                                      recommendations and OR-Tools
+                                      multi-request scheduling.
 
-  4                                   Database models and migrations
+  Implemented                         Block-plan approval, rejection,
+                                      cancellation, execution tracking,
+                                      evidence, audit logs, and
+                                      notifications.
 
-  5                                   CRUD for sections, trains,
-                                      schedules, and requests
+  Implemented                         Dashboard and daily, weekly, and
+                                      monthly reporting.
 
-  6                                   Authentication and role-based
-                                      access
+  Optional                            Third-party live train status,
+                                      when API credentials are supplied.
 
-  7                                   Single-request maintenance-window
-                                      recommendation engine
-
-  8                                   Saving and displaying block plans
-
-  9                                   Approval and cancellation workflow
-
-  10                                  Multi-request optimisation with
-                                      resource and priority constraints
-
-  11                                  Availability analytics and reports
-
-  12                                  Testing, documentation, and
-                                      demonstration
+  Future enhancement                  Real operational integrations,
+                                      additional safety and resource
+                                      constraints, and production
+                                      deployment hardening.
   -----------------------------------------------------------------------
 
-Before publishing, mark each item as **Completed**, **In Progress**, or
-**Planned** according to the actual state of the code.
+The optimiser currently considers request priority, preferred timing,
+schedule availability, and conflicts between blocks on the same
+section. It does not optimise crew, equipment, or real-world railway
+operating constraints.
 
-## Testing Checklist
+## Testing
+
+Run the Django test suite from the directory containing `manage.py`:
+
+``` bash
+python manage.py test operations
+```
+
+The tests cover scheduling, analytics, permissions, workflow and other
+application behavior. For a quick configuration check, run
+`python manage.py check`.
+
+## Manual Testing Checklist
 
 ### Application basics
 
@@ -831,18 +867,18 @@ railway personnel.
 **Project Title:** AI-Powered Automatic Block Planning to Maximize Asset
 Availability for Train Operations on Indian Railways
 
-**Developer:** Add your name\
-**Institution:** Add your institution\
-**Department:** Add your department\
-**Academic Year:** Add your academic year
+**Student:** Sukhpreet Singh
+
+**Course Code:** INT253
+
+**Registration Number:** 12307119
 
 Developed as an academic project using Python, Django, and web
-technologies.
+technologies. This project is an educational prototype and is not an
+official Indian Railways system.
 
 ------------------------------------------------------------------------
 
 ## License
 
-Add a license before distributing this repository publicly. Without a
-license, normal copyright restrictions apply and reuse is not
-automatically permitted.
+This project is distributed under the [MIT License](./LICENSE).
